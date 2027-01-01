@@ -12,6 +12,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -137,7 +140,34 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 Image(
                     bitmap = currentFrame.asImageBitmap(),
                     contentDescription = "Tela do Nintendo 3DS",
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onPress = { point ->
+                                val px = ((point.x / size.width) * 65534f - 32767f).toInt()
+                                val py = ((point.y / size.height) * 65534f - 32767f).toInt()
+                                NativeCore.nativeSetPointer(px, py, true)
+                                tryAwaitRelease()
+                                NativeCore.nativeSetPointer(px, py, false)
+                            })
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { point ->
+                                    val px = ((point.x / size.width) * 65534f - 32767f).toInt()
+                                    val py = ((point.y / size.height) * 65534f - 32767f).toInt()
+                                    NativeCore.nativeSetPointer(px, py, true)
+                                },
+                                onDrag = { change, _ ->
+                                    val px = ((change.position.x / size.width) * 65534f - 32767f).toInt()
+                                    val py = ((change.position.y / size.height) * 65534f - 32767f).toInt()
+                                    NativeCore.nativeSetPointer(px, py, true)
+                                    change.consume()
+                                },
+                                onDragEnd = { NativeCore.nativeSetPointer(0, 0, false) },
+                                onDragCancel = { NativeCore.nativeSetPointer(0, 0, false) }
+                            )
+                        }
                 )
             } else {
                 Text("Aguardando o primeiro frame...", color = Color.White)
@@ -147,22 +177,22 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Text("Controles básicos", color = Color(0xFFB8C0CE), fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PadButton("↑", 4, pressedMask) { pressedMask = it }
-            PadButton("↓", 5, pressedMask) { pressedMask = it }
-            PadButton("←", 6, pressedMask) { pressedMask = it }
-            PadButton("→", 7, pressedMask) { pressedMask = it }
+            PadButton("↑", 4) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
+            PadButton("↓", 5) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
+            PadButton("←", 6) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
+            PadButton("→", 7) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
             Spacer(Modifier.width(8.dp))
-            PadButton("B", 0, pressedMask) { pressedMask = it }
-            PadButton("A", 8, pressedMask) { pressedMask = it }
-            PadButton("Y", 1, pressedMask) { pressedMask = it }
-            PadButton("X", 9, pressedMask) { pressedMask = it }
+            PadButton("B", 0) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
+            PadButton("A", 8) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
+            PadButton("Y", 1) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
+            PadButton("X", 9) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PadButton("L", 10, pressedMask) { pressedMask = it }
-            PadButton("START", 3, pressedMask) { pressedMask = it }
-            PadButton("SELECT", 2, pressedMask) { pressedMask = it }
-            PadButton("R", 11, pressedMask) { pressedMask = it }
+            PadButton("L", 10) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
+            PadButton("START", 3) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
+            PadButton("SELECT", 2) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
+            PadButton("R", 11) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
         }
     }
 
@@ -179,10 +209,18 @@ private data class QuadFrame(
 )
 
 @Composable
-private fun PadButton(label: String, bit: Int, mask: Int, onMaskChange: (Int) -> Unit) {
+private fun PadButton(label: String, bit: Int, onButtonChange: (Int, Boolean) -> Unit) {
     Button(
-        onClick = { onMaskChange(mask xor (1 shl bit)) },
-        modifier = Modifier.defaultMinSize(minWidth = 42.dp),
+        onClick = {},
+        modifier = Modifier
+            .defaultMinSize(minWidth = 42.dp)
+            .pointerInput(bit) {
+                detectTapGestures(onPress = {
+                    onButtonChange(bit, true)
+                    tryAwaitRelease()
+                    onButtonChange(bit, false)
+                })
+            },
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
     ) {
         Text(label, fontSize = 11.sp)
