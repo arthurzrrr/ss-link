@@ -260,6 +260,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 }
             }
 
+            // Eight-way digital D-pad: diagonals press two Libretro directions together.
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -267,22 +268,39 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     .background(Color(0xAA171C25), RoundedCornerShape(18.dp))
                     .border(1.dp, Color(0x665F6C80), RoundedCornerShape(18.dp))
                     .padding(5.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                HoldPadButton("↑", 4, Modifier.size(42.dp)) { bit, down ->
-                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    HoldPadButton("←", 6, Modifier.size(42.dp)) { bit, down ->
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    HoldPadChordButton("↖", 4, 6, Modifier.size(36.dp)) { bits, down ->
+                        pressedMask = if (down) pressedMask or bits else pressedMask and bits.inv()
+                    }
+                    HoldPadButton("↑", 4, Modifier.size(36.dp)) { bit, down ->
                         pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                     }
-                    Box(Modifier.size(42.dp).padding(7.dp).background(Color(0xFF252B36), CircleShape))
-                    HoldPadButton("→", 7, Modifier.size(42.dp)) { bit, down ->
+                    HoldPadChordButton("↗", 4, 7, Modifier.size(36.dp)) { bits, down ->
+                        pressedMask = if (down) pressedMask or bits else pressedMask and bits.inv()
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    HoldPadButton("←", 6, Modifier.size(36.dp)) { bit, down ->
+                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                    }
+                    Box(Modifier.size(36.dp).padding(7.dp).background(Color(0xFF252B36), CircleShape))
+                    HoldPadButton("→", 7, Modifier.size(36.dp)) { bit, down ->
                         pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                     }
                 }
-                HoldPadButton("↓", 5, Modifier.size(42.dp)) { bit, down ->
-                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    HoldPadChordButton("↙", 5, 6, Modifier.size(36.dp)) { bits, down ->
+                        pressedMask = if (down) pressedMask or bits else pressedMask and bits.inv()
+                    }
+                    HoldPadButton("↓", 5, Modifier.size(36.dp)) { bit, down ->
+                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                    }
+                    HoldPadChordButton("↘", 5, 7, Modifier.size(36.dp)) { bits, down ->
+                        pressedMask = if (down) pressedMask or bits else pressedMask and bits.inv()
+                    }
                 }
             }
 
@@ -407,6 +425,34 @@ private fun HoldPadButton(
             fontWeight = FontWeight.Bold,
             letterSpacing = if (small) 0.sp else 0.3.sp
         )
+    }
+}
+
+@Composable
+private fun HoldPadChordButton(
+    label: String,
+    firstBit: Int,
+    secondBit: Int,
+    modifier: Modifier = Modifier,
+    onButtonChange: (Int, Boolean) -> Unit
+) {
+    val bits = (1 shl firstBit) or (1 shl secondBit)
+    val shape = RoundedCornerShape(11.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0xFF303744))
+            .border(1.dp, Color(0xFF566171), shape)
+            .pointerInput(bits) {
+                detectTapGestures(onPress = {
+                    onButtonChange(bits, true)
+                    tryAwaitRelease()
+                    onButtonChange(bits, false)
+                })
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 
