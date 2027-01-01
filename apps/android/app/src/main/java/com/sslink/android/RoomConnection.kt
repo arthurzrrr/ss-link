@@ -32,6 +32,10 @@ class RoomConnection(
     private var webSocket: WebSocket? = null
 
     var onPlayers: ((List<RoomPlayer>) -> Unit)? = null
+    /** Mensagens das funcionalidades recebidas de outros jogadores. */
+    var onRoomMessage: ((from: String, channel: String, payload: JSONObject) -> Unit)? = null
+
+    private var welcomed = false
 
     private var myId: String? = null
     private val myName = Build.MODEL.ifBlank { "Android" }
@@ -109,6 +113,7 @@ class RoomConnection(
 
                             "welcome" -> {
                                 myId = message.optString("you")
+                                welcomed = true
 
                                 val peers = message.optJSONArray("peers")
 
@@ -194,6 +199,17 @@ class RoomConnection(
                                 updateStatus("Um jogador saiu da sala.")
                             }
 
+                            "msg" -> {
+                                val from = message.optString("from")
+                                val channel = message.optString("ch")
+                                val payload = message.optJSONObject("msg")
+                                if (from.isNotBlank() && channel.isNotBlank() && payload != null) {
+                                    mainHandler.post {
+                                        onRoomMessage?.invoke(from, channel, payload)
+                                    }
+                                }
+                            }
+
                             "pong" -> {
                                 // Resposta de manutenção da conexão.
                             }
@@ -219,6 +235,7 @@ class RoomConnection(
                     code: Int,
                     reason: String
                 ) {
+                    welcomed = false
                     updateStatus("Conexão encerrada.")
                     players.clear()
                     updatePlayers()
@@ -227,9 +244,22 @@ class RoomConnection(
         )
     }
 
+    /** Envia um pacote JSON para um jogador (`to = id`) ou para todos (`to = "*"). */
+    fun send(to: String, channel: String, payload: JSONObject): Boolean {
+        if (!welcomed || to.isBlank() || channel.isBlank()) return false
+        val packet = JSONObject().apply {
+            put("t", "send")
+            put("to", to)
+            put("ch", channel)
+            put("msg", payload)
+        }
+        return webSocket?.send(packet.toString()) == true
+    }
+
     fun disconnect() {
         webSocket?.close(1000, "Saindo da sala")
         webSocket = null
+        welcomed = false
 
         myId = null
         hostId = null
