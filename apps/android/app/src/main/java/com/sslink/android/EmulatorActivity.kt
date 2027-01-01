@@ -147,8 +147,9 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             var videoTimeNanos = 0L
             var audioSampleTotal = 0L
             var lastUnderrunCount = audio.underrunCount
-            // Match audio playback duration to the measured emulation speed.
-            // Pitch stays at 1.0 so slow emulation does not lower the sound pitch.
+            // Keep audio on the same timebase as the emulated frames. When the
+            // game itself runs below full speed, both tempo and pitch follow it;
+            // this avoids the artifacts introduced by pitch-preserving stretching.
             var audioSpeed = 1.0f
             var audioSpeedWindowStartedAt = System.nanoTime()
             var audioSpeedWindowFrames = 0
@@ -222,16 +223,16 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         audioQueue.trySend(output.audio)
                     }
                     audioSpeedWindowFrames += 1
-                    if (audioSpeedWindowFrames >= 30) {
+                    if (audioSpeedWindowFrames >= 15) {
                         val now = System.nanoTime()
                         val elapsed = (now - audioSpeedWindowStartedAt).coerceAtLeast(1L)
                         val measuredFps = audioSpeedWindowFrames * 1_000_000_000.0 / elapsed
-                        val targetSpeed = (measuredFps / fps).toFloat().coerceIn(0.50f, 1.0f)
-                        audioSpeed = (audioSpeed * 0.55f + targetSpeed * 0.45f)
-                            .coerceIn(0.50f, 1.0f)
+                        val targetSpeed = (measuredFps / fps).toFloat().coerceIn(0.25f, 1.0f)
+                        audioSpeed = (audioSpeed * 0.70f + targetSpeed * 0.30f)
+                            .coerceIn(0.25f, 1.0f)
                         runCatching {
                             audio.setPlaybackParams(
-                                audio.playbackParams.setSpeed(audioSpeed).setPitch(1.0f)
+                                audio.playbackParams.setSpeed(audioSpeed).setPitch(audioSpeed)
                             )
                         }
                         audioSpeedWindowFrames = 0
@@ -580,8 +581,9 @@ private fun createAudioTrack(sampleRate: Int): AudioTrack {
     val channelMask = AudioFormat.CHANNEL_OUT_STEREO
     val encoding = AudioFormat.ENCODING_PCM_16BIT
     val minimum = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
-        // A slightly deeper hardware buffer bridges brief CPU scheduling stalls.
-        .coerceAtLeast(sampleRate * 2)
+        // Keep the device buffer bounded: enough to absorb short scheduling gaps
+        // without adding half a second of audio latency.
+        .coerceAtLeast(sampleRate)
     val format = AudioFormat.Builder()
         .setEncoding(encoding)
         .setSampleRate(sampleRate)
