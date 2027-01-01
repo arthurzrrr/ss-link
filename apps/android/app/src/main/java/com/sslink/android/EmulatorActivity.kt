@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
@@ -33,6 +34,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
@@ -99,7 +104,23 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             val fps = NativeCore.nativeGetFps().coerceIn(10.0, 240.0)
             val frameDurationNanos = (1_000_000_000.0 / fps).toLong()
             val audio = createAudioTrack(NativeCore.nativeGetSampleRate())
+            val audioQueue = Channel<ShortArray>(
+                capacity = 12,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST
+            )
             audio.play()
+            val audioWriter = launch(Dispatchers.IO) {
+                for (samples in audioQueue) {
+                    var offset = 0
+                    while (offset < samples.size) {
+                        val written = audio.write(
+                            samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING
+                        )
+                        if (written <= 0) break
+                        offset += written
+                    }
+                }
+            }
             var frameCounter = 0
             try {
                 while (isActive) {
@@ -112,8 +133,12 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         val width = NativeCore.nativeGetVideoWidth()
                         val height = NativeCore.nativeGetVideoHeight()
                         val pixels = NativeCore.nativeGetVideoFrame()
+                        val bitmap = if (width > 0 && height > 0 &&
+                            pixels.size == width * height) {
+                            Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+                        } else null
                         val samples = NativeCore.nativeDrainAudio()
-                        QuadFrame(width, height, pixels, samples, clockUpdated, probe)
+                        QuadFrame(bitmap, samples, clockUpdated, probe)
                     }
                     clockStatus = if (output.clockUpdated) {
                         "Relógio do 3DS: ativo"
@@ -125,21 +150,16 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         gameStatus = probe.status
                     }
 
-                    if (output.width > 0 && output.height > 0 &&
-                        output.pixels.size == output.width * output.height) {
-                        frame = Bitmap.createBitmap(
-                            output.pixels, output.width, output.height, Bitmap.Config.ARGB_8888
-                        )
-                    }
+                    output.bitmap?.let { frame = it }
                     if (output.audio.isNotEmpty()) {
-                        withContext(Dispatchers.IO) {
-                            audio.write(output.audio, 0, output.audio.size)
-                        }
+                        audioQueue.trySend(output.audio)
                     }
                     val remainingNanos = frameDurationNanos - (System.nanoTime() - frameStartedAt)
                     if (remainingNanos > 0) delay((remainingNanos / 1_000_000L).coerceAtLeast(1L))
                 }
             } finally {
+                audioQueue.close()
+                audioWriter.join()
                 audio.pause()
                 audio.flush()
                 audio.release()
@@ -184,8 +204,9 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 Image(
                     bitmap = currentFrame.asImageBitmap(),
                     contentDescription = "Tela do Nintendo 3DS",
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .pointerInput(Unit) {
                             detectTapGestures(onPress = { point ->
                                 val px = ((point.x / size.width) * 65534f - 32767f).toInt()
@@ -303,9 +324,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
 }
 
 private data class QuadFrame(
-    val width: Int,
-    val height: Int,
-    val pixels: IntArray,
+    val bitmap: Bitmap?,
     val audio: ShortArray,
     val clockUpdated: Boolean,
     val probe: GameProbeResult?
@@ -400,7 +419,7 @@ private fun createAudioTrack(sampleRate: Int): AudioTrack {
         sampleRate,
         AudioFormat.CHANNEL_OUT_STEREO,
         AudioFormat.ENCODING_PCM_16BIT
-    ).coerceAtLeast(sampleRate / 4)
+    ).coerceAtLeast(sampleRate)
     return AudioTrack(
         AudioManager.STREAM_MUSIC,
         sampleRate,
