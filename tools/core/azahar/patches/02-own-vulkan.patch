@@ -87,7 +87,7 @@ index 4aa5b22..fb52981 100644
  #include <stdexcept>
  #include <vector>
  #include <boost/container/static_vector.hpp>
-@@ -19,6 +20,10 @@
+@@ -19,6 +20,15 @@
  
  #include <vk_mem_alloc.h>
  
@@ -102,7 +102,7 @@ index 4aa5b22..fb52981 100644
  static const struct retro_hw_render_interface_vulkan* vulkan_intf;
  
  namespace LibRetro {
-@@ -307,8 +312,238 @@ bool CreateVulkanDevice(struct retro_vulkan_context* context, VkInstance instanc
+@@ -307,8 +312,248 @@ bool CreateVulkanDevice(struct retro_vulkan_context* context, VkInstance instanc
      return true;
  }
  
