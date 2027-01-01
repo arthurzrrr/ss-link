@@ -87,6 +87,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
     var frameRevision by remember { mutableIntStateOf(0) }
     var running by remember { mutableStateOf(false) }
     var pressedMask by remember { mutableIntStateOf(0) }
+    val pressedCounts = remember { IntArray(16) }
     var clockStatus by remember { mutableStateOf("Verificando relógio do 3DS...") }
     var memoryRegionCount by remember { mutableIntStateOf(-1) }
     var gameStatus by remember { mutableStateOf("Aguardando leitura de Pokémon X/Y...") }
@@ -274,7 +275,19 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             }
 
             OshanotterOverlay { bits, down ->
-                val nextMask = if (down) pressedMask or bits else pressedMask and bits.inv()
+                for (bit in 0 until pressedCounts.size) {
+                    if ((bits and (1 shl bit)) != 0) {
+                        pressedCounts[bit] = if (down) {
+                            pressedCounts[bit] + 1
+                        } else {
+                            (pressedCounts[bit] - 1).coerceAtLeast(0)
+                        }
+                    }
+                }
+                var nextMask = 0
+                for (bit in 0 until pressedCounts.size) {
+                    if (pressedCounts[bit] > 0) nextMask = nextMask or (1 shl bit)
+                }
                 pressedMask = nextMask
                 NativeCore.nativeSetJoypadMask(nextMask)
             }
