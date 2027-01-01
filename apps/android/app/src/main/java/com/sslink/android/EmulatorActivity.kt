@@ -36,7 +36,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
@@ -103,10 +102,9 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             val fps = NativeCore.nativeGetFps().coerceIn(10.0, 240.0)
             val frameDurationNanos = (1_000_000_000.0 / fps).toLong()
             val audio = createAudioTrack(NativeCore.nativeGetSampleRate())
-            val audioQueue = Channel<ShortArray>(
-                capacity = 12,
-                onBufferOverflow = BufferOverflow.DROP_OLDEST
-            )
+            // Keep every audio chunk: dropping old PCM blocks creates audible gaps.
+            // A deeper queue also absorbs short CPU/rendering spikes on slower phones.
+            val audioQueue = Channel<ShortArray>(capacity = 24)
             audio.play()
             val audioWriter = launch(Dispatchers.IO) {
                 for (samples in audioQueue) {
@@ -151,7 +149,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
 
                     output.bitmap?.let { frame = it }
                     if (output.audio.isNotEmpty()) {
-                        audioQueue.trySend(output.audio)
+                        audioQueue.send(output.audio)
                     }
                     val remainingNanos = frameDurationNanos - (System.nanoTime() - frameStartedAt)
                     if (remainingNanos > 0) delay((remainingNanos / 1_000_000L).coerceAtLeast(1L))
