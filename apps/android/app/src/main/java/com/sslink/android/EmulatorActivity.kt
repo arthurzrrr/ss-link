@@ -83,6 +83,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 while (isActive) {
                     val frameStartedAt = System.nanoTime()
                     val output = withContext(Dispatchers.Default) {
+                        NativeCore.nativeSetGameClock(AzaharGameClock.millisecondsSince2000())
                         NativeCore.nativeRunFrame()
                         val width = NativeCore.nativeGetVideoWidth()
                         val height = NativeCore.nativeGetVideoHeight()
