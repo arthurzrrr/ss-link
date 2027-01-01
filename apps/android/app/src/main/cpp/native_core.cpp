@@ -29,6 +29,9 @@ using ApiVersion = unsigned (*)();
 using GetMemoryData = void* (*)(unsigned);
 using GetMemorySize = size_t (*)(unsigned);
 using GetSystemAvInfo = void (*)(retro_system_av_info*);
+using SslinkRead = bool (*)(uint32_t, void*, uint32_t);
+using SslinkWrite = bool (*)(uint32_t, const void*, uint32_t);
+using SslinkRegions = uint32_t (*)(uint32_t*, uint32_t);
 
 std::mutex state_mutex;
 std::mutex core_mutex;
@@ -48,6 +51,9 @@ Run core_run = nullptr;
 GetMemoryData core_get_memory_data = nullptr;
 GetMemorySize core_get_memory_size = nullptr;
 GetSystemAvInfo core_get_system_av_info = nullptr;
+SslinkRead core_sslink_read = nullptr;
+SslinkWrite core_sslink_write = nullptr;
+SslinkRegions core_sslink_regions = nullptr;
 double core_fps = 60.0;
 double core_sample_rate = 32728.0;
 
@@ -201,6 +207,9 @@ void close_core_locked() {
     core_get_memory_data = nullptr;
     core_get_memory_size = nullptr;
     core_get_system_av_info = nullptr;
+    core_sslink_read = nullptr;
+    core_sslink_write = nullptr;
+    core_sslink_regions = nullptr;
     core_fps = 60.0;
     core_sample_rate = 32728.0;
 }
@@ -261,7 +270,10 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
         load_symbol(core_run, "retro_run") &&
         load_symbol(core_get_memory_data, "retro_get_memory_data") &&
         load_symbol(core_get_memory_size, "retro_get_memory_size") &&
-        load_symbol(core_get_system_av_info, "retro_get_system_av_info");
+        load_symbol(core_get_system_av_info, "retro_get_system_av_info") &&
+        load_symbol(core_sslink_read, "sslink_read") &&
+        load_symbol(core_sslink_write, "sslink_write") &&
+        load_symbol(core_sslink_regions, "sslink_regions");
 
     if (!symbols_ok || api_version() != RETRO_API_VERSION) {
         close_core_locked();
@@ -382,4 +394,54 @@ extern "C" JNIEXPORT jint JNICALL
 Java_com_sslink_android_NativeCore_nativeGetSampleRate(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(core_mutex);
     return static_cast<jint>(core_sample_rate);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_sslink_android_NativeCore_nativeReadGameMemory(
+    JNIEnv* env, jobject, jint address, jint length) {
+    if (length <= 0 || length > (16 * 1024 * 1024)) return env->NewByteArray(0);
+    std::lock_guard<std::mutex> lock(core_mutex);
+    if (!game_loaded || !core_sslink_read) return env->NewByteArray(0);
+    std::vector<uint8_t> bytes(static_cast<size_t>(length));
+    if (!core_sslink_read(static_cast<uint32_t>(address), bytes.data(),
+                          static_cast<uint32_t>(length))) {
+        return env->NewByteArray(0);
+    }
+    jbyteArray result = env->NewByteArray(length);
+    if (result) env->SetByteArrayRegion(result, 0, length,
+                                        reinterpret_cast<const jbyte*>(bytes.data()));
+    return result;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_sslink_android_NativeCore_nativeWriteGameMemory(
+    JNIEnv* env, jobject, jint address, jbyteArray input) {
+    if (!input) return JNI_FALSE;
+    const jsize length = env->GetArrayLength(input);
+    if (length <= 0 || length > (16 * 1024 * 1024)) return JNI_FALSE;
+    std::vector<uint8_t> bytes(static_cast<size_t>(length));
+    env->GetByteArrayRegion(input, 0, length, reinterpret_cast<jbyte*>(bytes.data()));
+    if (env->ExceptionCheck()) return JNI_FALSE;
+    std::lock_guard<std::mutex> lock(core_mutex);
+    if (!game_loaded || !core_sslink_write) return JNI_FALSE;
+    return core_sslink_write(static_cast<uint32_t>(address), bytes.data(),
+                             static_cast<uint32_t>(length)) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_sslink_android_NativeCore_nativeGetGameMemoryRegions(
+    JNIEnv* env, jobject, jint max_regions) {
+    if (max_regions <= 0) return env->NewIntArray(0);
+    const uint32_t limit = static_cast<uint32_t>(std::min(max_regions, 512));
+    std::lock_guard<std::mutex> lock(core_mutex);
+    if (!game_loaded || !core_sslink_regions) return env->NewIntArray(0);
+    std::vector<uint32_t> regions(static_cast<size_t>(limit) * 2);
+    const uint32_t count = core_sslink_regions(regions.data(), limit);
+    if (count > limit) return env->NewIntArray(0);
+    jintArray result = env->NewIntArray(static_cast<jsize>(count * 2));
+    if (result && count > 0) {
+        env->SetIntArrayRegion(result, 0, static_cast<jsize>(count * 2),
+                               reinterpret_cast<const jint*>(regions.data()));
+    }
+    return result;
 }
