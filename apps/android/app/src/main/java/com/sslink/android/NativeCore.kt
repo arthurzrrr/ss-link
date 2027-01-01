@@ -27,6 +27,9 @@ object NativeCore {
     external fun nativeSetPointer(x: Int, y: Int, pressed: Boolean)
     external fun nativeGetMemorySize(id: Int): Long
     external fun nativeReadMemory(id: Int, offset: Int, length: Int): ByteArray
+    external fun nativeReadGameMemory(address: Int, length: Int): ByteArray
+    external fun nativeWriteGameMemory(address: Int, bytes: ByteArray): Boolean
+    external fun nativeGetGameMemoryRegions(maxRegions: Int = 512): IntArray
     external fun nativeStopGame()
     external fun nativeIsCoreLoaded(): Boolean
 }
