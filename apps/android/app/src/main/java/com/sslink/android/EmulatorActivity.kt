@@ -129,6 +129,10 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             }
             var frameCounter = 0
             var metricsStartedAt = System.nanoTime()
+            var coreTimeNanos = 0L
+            var videoTimeNanos = 0L
+            var audioSampleTotal = 0L
+            var lastUnderrunCount = audio.underrunCount
             var reusablePixels: IntArray? = null
             var reusableBitmap: Bitmap? = null
             var reusableWidth = 0
@@ -139,7 +143,10 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     frameCounter += 1
                     val output = withContext(Dispatchers.Default) {
                         val clockUpdated = NativeCore.nativeSetGameClock(AzaharGameClock.millisecondsSince2000())
+                        val coreStartedAt = System.nanoTime()
                         NativeCore.nativeRunFrame()
+                        val coreElapsed = System.nanoTime() - coreStartedAt
+                        val videoStartedAt = System.nanoTime()
                         val probe = if (frameCounter % 120 == 0) AzaharGameProbe.inspect() else null
                         val width = NativeCore.nativeGetVideoWidth()
                         val height = NativeCore.nativeGetVideoHeight()
@@ -159,8 +166,9 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                                 bitmap = targetBitmap
                             }
                         }
+                        val videoElapsed = System.nanoTime() - videoStartedAt
                         val samples = NativeCore.nativeDrainAudio()
-                        QuadFrame(bitmap, samples, clockUpdated, probe)
+                        QuadFrame(bitmap, samples, clockUpdated, probe, coreElapsed, videoElapsed)
                     }
                     clockStatus = if (output.clockUpdated) {
                         "Relógio do 3DS: ativo"
@@ -176,16 +184,28 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     if (output.audio.isNotEmpty()) {
                         audioQueue.trySend(output.audio)
                     }
+                    coreTimeNanos += output.coreTimeNanos
+                    videoTimeNanos += output.videoTimeNanos
+                    audioSampleTotal += output.audio.size
                     if (frameCounter % 120 == 0) {
                         val now = System.nanoTime()
                         val elapsed = (now - metricsStartedAt).coerceAtLeast(1L)
                         val measuredFps = 120.0 * 1_000_000_000.0 / elapsed
+                        val underruns = audio.underrunCount
+                        val underrunDelta = (underruns - lastUnderrunCount).coerceAtLeast(0)
                         performanceStatus = String.format(
                             java.util.Locale.US,
-                            "FPS %.1f • underruns de áudio: %d",
+                            "FPS %.1f • núcleo %.1f ms • vídeo %.1f ms • áudio %.0f amostras/quadro • underruns +%d",
                             measuredFps,
-                            audio.underrunCount
+                            coreTimeNanos / 120_000_000.0,
+                            videoTimeNanos / 120_000_000.0,
+                            audioSampleTotal / 120.0,
+                            underrunDelta
                         )
+                        lastUnderrunCount = underruns
+                        coreTimeNanos = 0L
+                        videoTimeNanos = 0L
+                        audioSampleTotal = 0L
                         metricsStartedAt = now
                     }
                     val remainingNanos = frameDurationNanos - (System.nanoTime() - frameStartedAt)
@@ -379,7 +399,9 @@ private data class QuadFrame(
     val bitmap: Bitmap?,
     val audio: ShortArray,
     val clockUpdated: Boolean,
-    val probe: GameProbeResult?
+    val probe: GameProbeResult?,
+    val coreTimeNanos: Long,
+    val videoTimeNanos: Long
 )
 
 private data class GameProbeResult(
