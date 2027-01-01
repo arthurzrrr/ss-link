@@ -326,6 +326,22 @@ Java_com_sslink_android_NativeCore_nativeGetVideoFrame(JNIEnv* env, jobject) {
     return result;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_sslink_android_NativeCore_nativeCopyVideoFrame(
+    JNIEnv* env, jobject, jintArray target) {
+    if (!target) return JNI_FALSE;
+    std::lock_guard<std::mutex> lock(state_mutex);
+    const jsize target_size = env->GetArrayLength(target);
+    if (target_size < 0 || static_cast<size_t>(target_size) != video_pixels.size())
+        return JNI_FALSE;
+    if (target_size > 0) {
+        env->SetIntArrayRegion(target, 0, target_size,
+            reinterpret_cast<const jint*>(video_pixels.data()));
+        if (env->ExceptionCheck()) return JNI_FALSE;
+    }
+    return JNI_TRUE;
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_sslink_android_NativeCore_nativeGetVideoWidth(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(state_mutex);
