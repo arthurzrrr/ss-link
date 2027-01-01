@@ -80,7 +80,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             val audio = createAudioTrack(NativeCore.nativeGetSampleRate())
             audio.play()
             try {
-                while (isActive) {
+                while (isActive) {\n                    val frameStartedAt = System.nanoTime()
                     val output = withContext(Dispatchers.Default) {
                         NativeCore.nativeRunFrame()
                         val width = NativeCore.nativeGetVideoWidth()
