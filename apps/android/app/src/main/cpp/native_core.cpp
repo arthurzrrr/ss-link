@@ -133,6 +133,12 @@ bool environment_callback(unsigned command, void* data) {
                 variable->value = "disabled";
                 return true;
             }
+            // Pokémon X/Y runs on the original 3DS and does not require New 3DS mode.
+            // Community reports indicate disabling New 3DS mode can reduce stutter.
+            if (std::strcmp(variable->key, "citra_is_new_3ds") == 0) {
+                variable->value = "Original 3DS";
+                return true;
+            }
             return false;
         }
         case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
