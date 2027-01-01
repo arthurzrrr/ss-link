@@ -91,9 +91,13 @@ index 4aa5b22..fb52981 100644
  
  #include <vk_mem_alloc.h>
  
++#ifdef _WIN32
 +#include <windows.h>
 +#undef CreateSemaphore
 +#undef CreateEvent
++#else
++#include <dlfcn.h>
++#endif
 +
  static const struct retro_hw_render_interface_vulkan* vulkan_intf;
  
@@ -181,6 +185,7 @@ index 4aa5b22..fb52981 100644
 +    if (own.intf.device) {
 +        return true;
 +    }
++#ifdef _WIN32
 +    const HMODULE library = LoadLibraryA("vulkan-1.dll");
 +    if (!library) {
 +        LOG_CRITICAL(Render_Vulkan, "vulkan-1.dll not found");
@@ -188,6 +193,16 @@ index 4aa5b22..fb52981 100644
 +    }
 +    const auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
 +        reinterpret_cast<void*>(GetProcAddress(library, "vkGetInstanceProcAddr")));
++#else
++    // Android exposes the Vulkan loader as libvulkan.so; no window or surface is needed.
++    void* library = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
++    if (!library) {
++        LOG_CRITICAL(Render_Vulkan, "libvulkan.so not found: {}", dlerror());
++        return false;
++    }
++    const auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
++        dlsym(library, "vkGetInstanceProcAddr"));
++#endif
 +    // Vulkan 1.0 loaders do not have it, and refuse to create a 1.1 instance
 +    if (!gipa || !gipa(nullptr, "vkEnumerateInstanceVersion")) {
 +        LOG_CRITICAL(Render_Vulkan, "The Vulkan loader is too old");
