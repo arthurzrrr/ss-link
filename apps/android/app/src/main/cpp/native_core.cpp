@@ -130,9 +130,11 @@ void video_callback(const void* data, unsigned width, unsigned height, size_t pi
     video_pixels.resize(static_cast<size_t>(width) * height);
     const auto* bytes = static_cast<const uint8_t*>(data);
     for (unsigned y = 0; y < height; ++y) {
-        std::memcpy(video_pixels.data() + static_cast<size_t>(y) * width,
-                    bytes + static_cast<size_t>(y) * pitch,
-                    static_cast<size_t>(width) * sizeof(uint32_t));
+        const auto* row = reinterpret_cast<const uint32_t*>(
+            bytes + static_cast<size_t>(y) * pitch);
+        for (unsigned x = 0; x < width; ++x) {
+            video_pixels[static_cast<size_t>(y) * width + x] = row[x] | 0xFF000000u;
+        }
     }
 }
 
