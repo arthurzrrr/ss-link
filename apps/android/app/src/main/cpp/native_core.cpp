@@ -1,9 +1,11 @@
 #include <jni.h>
+#include <android/log.h>
 #include <dlfcn.h>
 
 #include "libretro.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -28,6 +30,7 @@ using GetMemoryData = void* (*)(unsigned);
 using GetMemorySize = size_t (*)(unsigned);
 
 std::mutex state_mutex;
+std::mutex core_mutex;
 void* core_handle = nullptr;
 bool initialized = false;
 bool game_loaded = false;
@@ -50,10 +53,10 @@ std::vector<uint32_t> video_pixels;
 unsigned video_width = 0;
 unsigned video_height = 0;
 std::vector<int16_t> audio_samples;
-uint16_t joypad_mask = 0;
-int16_t pointer_x = 0;
-int16_t pointer_y = 0;
-bool pointer_pressed = false;
+std::atomic<uint16_t> joypad_mask{0};
+std::atomic<int16_t> pointer_x{0};
+std::atomic<int16_t> pointer_y{0};
+std::atomic<bool> pointer_pressed{false};
 
 void log_message(retro_log_level level, const char* format, ...) {
     const char* tag = level >= RETRO_LOG_ERROR ? "E" : level >= RETRO_LOG_WARN ? "W" : "I";
@@ -153,14 +156,15 @@ int16_t input_state_callback(unsigned port, unsigned device, unsigned index, uns
     (void)index;
     if (port != 0) return 0;
     if (device == RETRO_DEVICE_JOYPAD) {
-        if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<int16_t>(joypad_mask);
-        if (id < 16) return (joypad_mask & (1u << id)) ? 1 : 0;
+        const uint16_t mask = joypad_mask.load();
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<int16_t>(mask);
+        if (id < 16) return (mask & (1u << id)) ? 1 : 0;
     }
     if (device == RETRO_DEVICE_POINTER) {
-        if (id == RETRO_DEVICE_ID_POINTER_X) return pointer_x;
-        if (id == RETRO_DEVICE_ID_POINTER_Y) return pointer_y;
-        if (id == RETRO_DEVICE_ID_POINTER_PRESSED) return pointer_pressed ? 1 : 0;
-        if (id == RETRO_DEVICE_ID_POINTER_COUNT) return pointer_pressed ? 1 : 0;
+        if (id == RETRO_DEVICE_ID_POINTER_X) return pointer_x.load();
+        if (id == RETRO_DEVICE_ID_POINTER_Y) return pointer_y.load();
+        if (id == RETRO_DEVICE_ID_POINTER_PRESSED) return pointer_pressed.load() ? 1 : 0;
+        if (id == RETRO_DEVICE_ID_POINTER_COUNT) return pointer_pressed.load() ? 1 : 0;
     }
     return 0;
 }
@@ -223,10 +227,9 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
     env->ReleaseStringUTFChars(save_path, save_chars);
     env->ReleaseStringUTFChars(system_path, system_chars);
 
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lifecycle_lock(core_mutex);
+    { std::lock_guard<std::mutex> state_lock(state_mutex); video_pixels.clear(); audio_samples.clear(); }
     close_core_locked();
-    video_pixels.clear();
-    audio_samples.clear();
 
     core_handle = dlopen(core_file.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!core_handle) {
@@ -275,7 +278,7 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_sslink_android_NativeCore_nativeRunFrame(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lock(core_mutex);
     if (game_loaded && core_run) core_run();
 }
 
@@ -315,25 +318,25 @@ Java_com_sslink_android_NativeCore_nativeDrainAudio(JNIEnv* env, jobject) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_sslink_android_NativeCore_nativeSetJoypadMask(JNIEnv*, jobject, jint mask) {
-    joypad_mask = static_cast<uint16_t>(mask & 0xFFFF);
+    joypad_mask.store(static_cast<uint16_t>(mask & 0xFFFF));
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_sslink_android_NativeCore_nativeSetPointer(JNIEnv*, jobject, jint x, jint y, jboolean pressed) {
-    pointer_x = static_cast<int16_t>(std::clamp(x, -32767, 32767));
-    pointer_y = static_cast<int16_t>(std::clamp(y, -32767, 32767));
-    pointer_pressed = pressed == JNI_TRUE;
+    pointer_x.store(static_cast<int16_t>(std::clamp(x, -32767, 32767)));
+    pointer_y.store(static_cast<int16_t>(std::clamp(y, -32767, 32767)));
+    pointer_pressed.store(pressed == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_sslink_android_NativeCore_nativeGetMemorySize(JNIEnv*, jobject, jint id) {
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lock(core_mutex);
     return game_loaded && core_get_memory_size ? static_cast<jlong>(core_get_memory_size(static_cast<unsigned>(id))) : 0;
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_sslink_android_NativeCore_nativeReadMemory(JNIEnv* env, jobject, jint id, jint offset, jint length) {
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lock(core_mutex);
     if (!game_loaded || !core_get_memory_data || offset < 0 || length < 0)
         return env->NewByteArray(0);
     const size_t size = core_get_memory_size(static_cast<unsigned>(id));
@@ -348,15 +351,13 @@ Java_com_sslink_android_NativeCore_nativeReadMemory(JNIEnv* env, jobject, jint i
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_sslink_android_NativeCore_nativeStopGame(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lock(core_mutex);
     close_core_locked();
-    video_pixels.clear();
-    audio_samples.clear();
-    video_width = video_height = 0;
+    { std::lock_guard<std::mutex> state_lock(state_mutex); video_pixels.clear(); audio_samples.clear(); video_width = video_height = 0; }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_sslink_android_NativeCore_nativeIsCoreLoaded(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lock(core_mutex);
     return core_handle != nullptr ? JNI_TRUE : JNI_FALSE;
 }
