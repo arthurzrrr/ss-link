@@ -60,6 +60,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
     var pressedMask by remember { mutableIntStateOf(0) }
     var clockStatus by remember { mutableStateOf("Verificando relógio do 3DS...") }
     var memoryRegionCount by remember { mutableIntStateOf(-1) }
+    var gameStatus by remember { mutableStateOf("Aguardando leitura de Pokémon X/Y...") }
 
     LaunchedEffect(uri) {
         if (uri == null) {
@@ -86,20 +87,21 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     val output = withContext(Dispatchers.Default) {
                         val clockUpdated = NativeCore.nativeSetGameClock(AzaharGameClock.millisecondsSince2000())
                         NativeCore.nativeRunFrame()
-                        val regions = if (frameCounter % 120 == 0) AzaharGameMemory.regions().size else -1
+                        val probe = if (frameCounter % 120 == 0) AzaharGameProbe.inspect() else null
                         val width = NativeCore.nativeGetVideoWidth()
                         val height = NativeCore.nativeGetVideoHeight()
                         val pixels = NativeCore.nativeGetVideoFrame()
                         val samples = NativeCore.nativeDrainAudio()
-                        QuadFrame(width, height, pixels, samples, clockUpdated, regions)
+                        QuadFrame(width, height, pixels, samples, clockUpdated, probe)
                     }
                     clockStatus = if (output.clockUpdated) {
                         "Relógio do 3DS: ativo"
                     } else {
                         "Relógio do 3DS: indisponível no núcleo"
                     }
-                    if (output.memoryRegionCount >= 0) {
-                        memoryRegionCount = output.memoryRegionCount
+                    output.probe?.let { probe ->
+                        memoryRegionCount = probe.regionCount
+                        gameStatus = probe.status
                     }
 
                     if (output.width > 0 && output.height > 0 &&
@@ -146,6 +148,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             color = Color(0xFF8FBAA2),
             fontSize = 11.sp
         )
+        Text(gameStatus, color = Color(0xFFB8C0CE), fontSize = 11.sp)
         Spacer(Modifier.height(10.dp))
 
         Box(
@@ -227,8 +230,55 @@ private data class QuadFrame(
     val pixels: IntArray,
     val audio: ShortArray,
     val clockUpdated: Boolean,
-    val memoryRegionCount: Int
+    val probe: GameProbeResult?
 )
+
+private data class GameProbeResult(
+    val status: String,
+    val regionCount: Int
+)
+
+/** Reads the same validated Pokémon X/Y process-pointer chain used by the desktop Gen 6 engine. */
+private object AzaharGameProbe {
+    private const val GAME_POINTER = 0x005E9E90L
+    private const val RUNNING_OFFSET = 0x1CL
+    private const val GAME_DATA_CLASS = 0x0059AE00L
+    private const val UINT32_MAX = 0xFFFF_FFFFL
+
+    fun inspect(): GameProbeResult {
+        val regions = AzaharGameMemory.regions()
+
+        fun readU32(address: Long): Long? {
+            if (address < 0 || address > UINT32_MAX - 3) return null
+            if (regions.none { it.contains(address, 4) }) return null
+            val bytes = NativeCore.nativeReadGameMemory(address, 4)
+            if (bytes.size != 4) return null
+            return (bytes[0].toLong() and 0xFF) or
+                ((bytes[1].toLong() and 0xFF) shl 8) or
+                ((bytes[2].toLong() and 0xFF) shl 16) or
+                ((bytes[3].toLong() and 0xFF) shl 24)
+        }
+
+        val holder = readU32(GAME_POINTER)
+            ?: return GameProbeResult("Memória do processo ainda não disponível.", regions.size)
+        if (holder == 0L) return GameProbeResult("Aguardando Pokémon X/Y iniciar.", regions.size)
+
+        val running = readU32(holder + RUNNING_OFFSET)
+            ?: return GameProbeResult("Ponteiro do jogo ainda não está acessível.", regions.size)
+        if (running == 0L) return GameProbeResult("Pokémon X/Y: menu inicial.", regions.size)
+
+        val gameData = readU32(running)
+            ?: return GameProbeResult("Carregando dados de Pokémon X/Y...", regions.size)
+        if (gameData == 0L) return GameProbeResult("Pokémon X/Y ainda não iniciou a partida.", regions.size)
+
+        val classId = readU32(gameData)
+        return if (classId == GAME_DATA_CLASS) {
+            GameProbeResult("Pokémon X/Y detectado: partida em execução.", regions.size)
+        } else {
+            GameProbeResult("Programa detectado, mas não corresponde à versão X/Y suportada.", regions.size)
+        }
+    }
+}
 
 @Composable
 private fun PadButton(label: String, bit: Int, onButtonChange: (Int, Boolean) -> Unit) {
