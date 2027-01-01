@@ -80,7 +80,8 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             val audio = createAudioTrack(NativeCore.nativeGetSampleRate())
             audio.play()
             try {
-                while (isActive) {\n                    val frameStartedAt = System.nanoTime()
+                while (isActive) {
+                    val frameStartedAt = System.nanoTime()\n                    val frameStartedAt = System.nanoTime()
                     val output = withContext(Dispatchers.Default) {
                         NativeCore.nativeRunFrame()
                         val width = NativeCore.nativeGetVideoWidth()
@@ -230,8 +231,7 @@ private fun PadButton(label: String, bit: Int, onButtonChange: (Int, Boolean) ->
     }
 }
 
-private fun createAudioTrack(): AudioTrack {
-    val sampleRate = 32728
+private fun createAudioTrack(sampleRate: Int): AudioTrack {
     val minimum = AudioTrack.getMinBufferSize(
         sampleRate,
         AudioFormat.CHANNEL_OUT_STEREO,
