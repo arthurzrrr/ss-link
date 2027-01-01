@@ -42,7 +42,7 @@ cmake -S "$work/source" -B "$work/build" -G Ninja \
   -DGIT_TAG="${AZAHAR_VERSION}-sslink.${SSLINK_BUILD}" \
   -DENABLE_LIBRETRO=ON \
   -DENABLE_VULKAN=ON \
-  -DENABLE_LTO=OFF \
+  -DENABLE_LTO=ON \
   -DENABLE_TESTS=OFF \
   -DENABLE_QT=OFF \
   -DENABLE_SDL2=OFF \
