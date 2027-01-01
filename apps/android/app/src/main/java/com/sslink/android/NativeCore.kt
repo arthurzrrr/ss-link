@@ -21,6 +21,7 @@ object NativeCore {
     external fun nativeGetFps(): Double
     external fun nativeGetSampleRate(): Int
     external fun nativeGetVideoFrame(): IntArray
+    external fun nativeCopyVideoFrame(target: IntArray): Boolean
     external fun nativeGetVideoWidth(): Int
     external fun nativeGetVideoHeight(): Int
     external fun nativeDrainAudio(): ShortArray
