@@ -35,7 +35,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.isActive
@@ -237,85 +236,84 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             } else {
                 Text("Aguardando o primeiro frame...", color = Color.White)
             }
-        }
 
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "CONTROLES",
-            color = Color(0xFF8993A5),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp
-        )
-        Spacer(Modifier.height(6.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HoldPadButton("L", 10, Modifier.width(76.dp).height(34.dp), accent = true) { bit, down ->
-                pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HoldPadButton("SELECT", 2, Modifier.width(66.dp).height(30.dp), small = true) { bit, down ->
+            // Lightweight translucent touch overlay inspired by Azahar's Android layout.
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp)
+                    .background(Color(0xCC171C25), RoundedCornerShape(14.dp))
+                    .border(1.dp, Color(0x665F6C80), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HoldPadButton("L", 10, Modifier.width(48.dp).height(30.dp), accent = true) { bit, down ->
                     pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                 }
-                HoldPadButton("START", 3, Modifier.width(66.dp).height(30.dp), small = true) { bit, down ->
+                HoldPadButton("SELECT", 2, Modifier.width(58.dp).height(27.dp), small = true) { bit, down ->
+                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                }
+                HoldPadButton("START", 3, Modifier.width(58.dp).height(27.dp), small = true) { bit, down ->
+                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                }
+                HoldPadButton("R", 11, Modifier.width(48.dp).height(30.dp), accent = true) { bit, down ->
                     pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                 }
             }
-            HoldPadButton("R", 11, Modifier.width(76.dp).height(34.dp), accent = true) { bit, down ->
-                pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-            }
-        }
 
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                HoldPadButton("↑", 4, Modifier.size(44.dp)) { bit, down ->
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+                    .background(Color(0xAA171C25), RoundedCornerShape(18.dp))
+                    .border(1.dp, Color(0x665F6C80), RoundedCornerShape(18.dp))
+                    .padding(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                HoldPadButton("↑", 4, Modifier.size(42.dp)) { bit, down ->
                     pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    HoldPadButton("←", 6, Modifier.size(44.dp)) { bit, down ->
+                    HoldPadButton("←", 6, Modifier.size(42.dp)) { bit, down ->
                         pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                     }
-                    Box(
-                        Modifier.size(44.dp).padding(5.dp)
-                            .background(Color(0xFF252B36), CircleShape)
-                    )
-                    HoldPadButton("→", 7, Modifier.size(44.dp)) { bit, down ->
+                    Box(Modifier.size(42.dp).padding(7.dp).background(Color(0xFF252B36), CircleShape))
+                    HoldPadButton("→", 7, Modifier.size(42.dp)) { bit, down ->
                         pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                     }
                 }
-                HoldPadButton("↓", 5, Modifier.size(44.dp)) { bit, down ->
+                HoldPadButton("↓", 5, Modifier.size(42.dp)) { bit, down ->
                     pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                 }
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                HoldPadButton("X", 9, Modifier.size(44.dp), accent = true) { bit, down ->
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .background(Color(0xAA171C25), RoundedCornerShape(18.dp))
+                    .border(1.dp, Color(0x665F6C80), RoundedCornerShape(18.dp))
+                    .padding(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                HoldPadButton("X", 9, Modifier.size(42.dp), accent = true) { bit, down ->
                     pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    HoldPadButton("Y", 1, Modifier.size(44.dp), accent = true) { bit, down ->
+                    HoldPadButton("Y", 1, Modifier.size(42.dp), accent = true) { bit, down ->
                         pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                     }
-                    Spacer(Modifier.width(30.dp))
-                    HoldPadButton("A", 8, Modifier.size(44.dp), accent = true) { bit, down ->
+                    Spacer(Modifier.width(24.dp))
+                    HoldPadButton("A", 8, Modifier.size(42.dp), accent = true) { bit, down ->
                         pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                     }
                 }
-                HoldPadButton("B", 0, Modifier.size(44.dp), accent = true) { bit, down ->
+                HoldPadButton("B", 0, Modifier.size(42.dp), accent = true) { bit, down ->
                     pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
     }
 
     LaunchedEffect(pressedMask) {
