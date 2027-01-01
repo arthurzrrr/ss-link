@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   assemble:
@@ -44,6 +45,21 @@ jobs:
             "build-tools;36.0.0" \
             "cmake;3.30.3" \
             "ndk;29.0.14206865"
+
+      - name: Download successful Azahar ARM64 core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CORE_RUN_ID="$(gh run list --workflow core-azahar-android.yml --branch android-prototype --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          if [ -z "$CORE_RUN_ID" ] || [ "$CORE_RUN_ID" = "null" ]; then
+            echo "No successful Azahar Android core build was found."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/azahar-core"
+          gh run download "$CORE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name azahar-sslink-android-arm64 --dir "$RUNNER_TEMP/azahar-core"
+          test -s "$RUNNER_TEMP/azahar-core/azahar_libretro_android.so"
+          mkdir -p apps/android/app/src/main/assets/azahar
+          cp "$RUNNER_TEMP/azahar-core/azahar_libretro_android.so" apps/android/app/src/main/assets/azahar/azahar_libretro.so
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
