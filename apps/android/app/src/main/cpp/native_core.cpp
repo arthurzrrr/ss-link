@@ -123,9 +123,18 @@ bool environment_callback(unsigned command, void* data) {
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
             *static_cast<bool*>(data) = false;
             return true;
-        case RETRO_ENVIRONMENT_GET_VARIABLE:
-            if (data) static_cast<retro_variable*>(data)->value = nullptr;
+        case RETRO_ENVIRONMENT_GET_VARIABLE: {
+            auto* variable = static_cast<retro_variable*>(data);
+            if (!variable || !variable->key) return false;
+
+            // Pokémon X/Y does not need bit-exact shader multiplication.
+            // Disabling the accuracy path reduces GPU shader work on mobile.
+            if (std::strcmp(variable->key, "citra_shaders_accurate_mul") == 0) {
+                variable->value = "disabled";
+                return true;
+            }
             return false;
+        }
         case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
             return true;
         case RETRO_ENVIRONMENT_GET_JIT_CAPABLE:
