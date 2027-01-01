@@ -1,11 +1,6 @@
 diff --git a/src/common/error.cpp b/src/common/error.cpp
 --- a/src/common/error.cpp
 +++ b/src/common/error.cpp
-@@ -33,7 +33,7 @@ std::string NativeErrorToString(int e) {
-     char err_str[255];
- #if defined(__GLIBC__) && (_GNU_SOURCE || (_POSIX_C_SOURCE < 200112L && _XOPEN_SOURCE < 600)) ||   \
+@@ -35,1 +35,1 @@
 -    (defined(ANDROID) && !defined(HAVE_LIBRETRO))
 +    defined(ANDROID)
-     // Thread safe (GNU-specific)
-     const char* str = strerror_r(e, err_str, sizeof(err_str));
-     return std::string(str);
