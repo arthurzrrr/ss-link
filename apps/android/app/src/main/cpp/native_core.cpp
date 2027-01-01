@@ -33,6 +33,7 @@ using GetSystemAvInfo = void (*)(retro_system_av_info*);
 using SslinkRead = bool (*)(uint32_t, void*, uint32_t);
 using SslinkWrite = bool (*)(uint32_t, const void*, uint32_t);
 using SslinkRegions = uint32_t (*)(uint32_t*, uint32_t);
+using SslinkSetClock = bool (*)(uint64_t);
 
 std::mutex state_mutex;
 std::mutex core_mutex;
@@ -55,6 +56,7 @@ GetSystemAvInfo core_get_system_av_info = nullptr;
 SslinkRead core_sslink_read = nullptr;
 SslinkWrite core_sslink_write = nullptr;
 SslinkRegions core_sslink_regions = nullptr;
+SslinkSetClock core_sslink_set_clock = nullptr;
 double core_fps = 60.0;
 double core_sample_rate = 32728.0;
 
@@ -211,6 +213,7 @@ void close_core_locked() {
     core_sslink_read = nullptr;
     core_sslink_write = nullptr;
     core_sslink_regions = nullptr;
+    core_sslink_set_clock = nullptr;
     core_fps = 60.0;
     core_sample_rate = 32728.0;
 }
@@ -275,6 +278,7 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
         load_symbol(core_sslink_read, "sslink_read") &&
         load_symbol(core_sslink_write, "sslink_write") &&
         load_symbol(core_sslink_regions, "sslink_regions");
+    load_symbol(core_sslink_set_clock, "sslink_set_clock");
 
     if (!symbols_ok || api_version() != RETRO_API_VERSION) {
         close_core_locked();
@@ -401,6 +405,16 @@ extern "C" JNIEXPORT jint JNICALL
 Java_com_sslink_android_NativeCore_nativeGetSampleRate(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(core_mutex);
     return static_cast<jint>(core_sample_rate);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_sslink_android_NativeCore_nativeSetGameClock(
+    JNIEnv*, jobject, jlong milliseconds_since_2000) {
+    if (milliseconds_since_2000 < 0) return JNI_FALSE;
+    std::lock_guard<std::mutex> lock(core_mutex);
+    if (!game_loaded || !core_sslink_set_clock) return JNI_FALSE;
+    return core_sslink_set_clock(static_cast<uint64_t>(milliseconds_since_2000))
+        ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
