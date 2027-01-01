@@ -122,7 +122,14 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 onBufferOverflow = BufferOverflow.DROP_OLDEST
             )
             audio.play()
-            val audioWriter = launch(Dispatchers.IO) {
+            // Give audio its own high-priority thread so frame work cannot starve output.
+            val audioWriterDispatcher = Executors.newSingleThreadExecutor { runnable ->
+                Thread({
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                    runnable.run()
+                }, "ss-link-audio-output")
+            }.asCoroutineDispatcher()
+            val audioWriter = launch(audioWriterDispatcher) {
                 for (samples in audioQueue) {
                     var offset = 0
                     while (offset < samples.size) {
@@ -152,7 +159,10 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             var performanceHintSession: PerformanceHintManager.Session? = null
             var performanceHintAttempted = false
             val emulationDispatcher = Executors.newSingleThreadExecutor { runnable ->
-                Thread(runnable, "ss-link-azahar-emulation")
+                Thread({
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+                    runnable.run()
+                }, "ss-link-azahar-emulation")
             }.asCoroutineDispatcher()
             try {
                 while (isActive) {
@@ -263,6 +273,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 emulationDispatcher.close()
                 audioQueue.close()
                 audioWriter.join()
+                audioWriterDispatcher.close()
                 audio.pause()
                 audio.flush()
                 audio.release()
@@ -569,7 +580,8 @@ private fun createAudioTrack(sampleRate: Int): AudioTrack {
     val channelMask = AudioFormat.CHANNEL_OUT_STEREO
     val encoding = AudioFormat.ENCODING_PCM_16BIT
     val minimum = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
-        .coerceAtLeast(sampleRate)
+        // A slightly deeper hardware buffer bridges brief CPU scheduling stalls.
+        .coerceAtLeast(sampleRate * 2)
     val format = AudioFormat.Builder()
         .setEncoding(encoding)
         .setSampleRate(sampleRate)
