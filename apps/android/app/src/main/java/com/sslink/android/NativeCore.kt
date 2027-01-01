@@ -16,7 +16,7 @@ object NativeCore {
         systemDirectory: String
     ): String
 
-    external fun nativeRunFrame()
+    external fun nativeRunFrame()\n    external fun nativeGetFps(): Double\n    external fun nativeGetSampleRate(): Int
     external fun nativeGetVideoFrame(): IntArray
     external fun nativeGetVideoWidth(): Int
     external fun nativeGetVideoHeight(): Int
