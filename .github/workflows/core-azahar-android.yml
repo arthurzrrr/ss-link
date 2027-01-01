@@ -35,11 +35,10 @@ jobs:
           yes | "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "ndk;${ANDROID_NDK_VERSION}" "cmake;3.30.3"
 
       - name: Build patched Azahar core
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/${{ env.ANDROID_NDK_VERSION }}
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build patch llvm
+          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION"
           tools/core/azahar/build-android.sh "$RUNNER_TEMP/azahar-android"
 
       - name: Upload Android ARM64 core
