@@ -10,11 +10,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,6 +27,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -33,11 +39,26 @@ import kotlinx.coroutines.withContext
 class EmulatorActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideSystemBars()
         val uri = intent.getStringExtra(EXTRA_ROM_URI)?.let(Uri::parse)
         setContent {
             MaterialTheme {
                 EmulatorScreen(uri = uri, onExit = { finish() })
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hideSystemBars() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
 
@@ -197,26 +218,83 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-        Text("Controles básicos", color = Color(0xFFB8C0CE), fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PadButton("↑", 4) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-            PadButton("↓", 5) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-            PadButton("←", 6) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-            PadButton("→", 7) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-            Spacer(Modifier.width(8.dp))
-            PadButton("B", 0) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-            PadButton("A", 8) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-            PadButton("Y", 1) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-            PadButton("X", 9) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-        }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PadButton("L", 10) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-            PadButton("START", 3) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-            PadButton("SELECT", 2) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
-            PadButton("R", 11) { bit, down -> pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv() }
+        Text(
+            "CONTROLES",
+            color = Color(0xFF8993A5),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp
+        )
+        Spacer(Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HoldPadButton("L", 10, Modifier.width(76.dp).height(34.dp), accent = true) { bit, down ->
+                pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HoldPadButton("SELECT", 2, Modifier.width(66.dp).height(30.dp), small = true) { bit, down ->
+                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                }
+                HoldPadButton("START", 3, Modifier.width(66.dp).height(30.dp), small = true) { bit, down ->
+                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                }
+            }
+            HoldPadButton("R", 11, Modifier.width(76.dp).height(34.dp), accent = true) { bit, down ->
+                pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+            }
         }
+
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                HoldPadButton("↑", 4, Modifier.size(44.dp)) { bit, down ->
+                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HoldPadButton("←", 6, Modifier.size(44.dp)) { bit, down ->
+                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                    }
+                    Box(
+                        Modifier.size(44.dp).padding(5.dp)
+                            .background(Color(0xFF252B36), CircleShape)
+                    )
+                    HoldPadButton("→", 7, Modifier.size(44.dp)) { bit, down ->
+                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                    }
+                }
+                HoldPadButton("↓", 5, Modifier.size(44.dp)) { bit, down ->
+                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                HoldPadButton("X", 9, Modifier.size(44.dp), accent = true) { bit, down ->
+                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HoldPadButton("Y", 1, Modifier.size(44.dp), accent = true) { bit, down ->
+                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                    }
+                    Spacer(Modifier.width(30.dp))
+                    HoldPadButton("A", 8, Modifier.size(44.dp), accent = true) { bit, down ->
+                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                    }
+                }
+                HoldPadButton("B", 0, Modifier.size(44.dp), accent = true) { bit, down ->
+                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
     }
 
     LaunchedEffect(pressedMask) {
@@ -281,11 +359,23 @@ private object AzaharGameProbe {
 }
 
 @Composable
-private fun PadButton(label: String, bit: Int, onButtonChange: (Int, Boolean) -> Unit) {
-    Button(
-        onClick = {},
-        modifier = Modifier
-            .defaultMinSize(minWidth = 42.dp)
+private fun HoldPadButton(
+    label: String,
+    bit: Int,
+    modifier: Modifier = Modifier,
+    accent: Boolean = false,
+    small: Boolean = false,
+    onButtonChange: (Int, Boolean) -> Unit
+) {
+    val shape = if (small) RoundedCornerShape(10.dp) else CircleShape
+    val fill = if (accent) Color(0xFF344B70) else Color(0xFF303744)
+    val outline = if (accent) Color(0xFF668BC5) else Color(0xFF566171)
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(fill)
+            .border(1.dp, outline, shape)
             .pointerInput(bit) {
                 detectTapGestures(onPress = {
                     onButtonChange(bit, true)
@@ -293,9 +383,15 @@ private fun PadButton(label: String, bit: Int, onButtonChange: (Int, Boolean) ->
                     onButtonChange(bit, false)
                 })
             },
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+        contentAlignment = Alignment.Center
     ) {
-        Text(label, fontSize = 11.sp)
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = if (small) 9.sp else 15.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = if (small) 0.sp else 0.3.sp
+        )
     }
 }
 
