@@ -86,6 +86,7 @@ class EmulatorActivity : ComponentActivity() {
 }
 
 @Composable
+// Rebuild after the optimized Azahar ARM64 core artifact is available.
 private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var status by remember { mutableStateOf("Preparando Azahar...") }
