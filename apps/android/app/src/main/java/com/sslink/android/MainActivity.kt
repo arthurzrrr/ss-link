@@ -130,7 +130,13 @@ fun MainScreen() {
     val connection = remember {
         RoomConnection { message ->
             status = message
-            connected = message.startsWith("Conectado à sala!")
+            when {
+                message.startsWith("Conectado à sala!") -> connected = true
+                message.startsWith("Erro de conexão:") ||
+                    message.startsWith("Conexão encerrada.") ||
+                    message.startsWith("Entrada recusada:") -> connected = false
+                // Avisos de entrada/saída de outros jogadores não encerram nossa sessão.
+            }
         }
     }
 
