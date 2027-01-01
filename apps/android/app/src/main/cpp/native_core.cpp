@@ -27,7 +27,7 @@ using UnloadGame = void (*)();
 using Run = void (*)();
 using ApiVersion = unsigned (*)();
 using GetMemoryData = void* (*)(unsigned);
-using GetMemorySize = size_t (*)(unsigned);
+using GetMemorySize = size_t (*)(unsigned);\nusing GetSystemAvInfo = void (*)(retro_system_av_info*);
 
 std::mutex state_mutex;
 std::mutex core_mutex;
@@ -45,7 +45,7 @@ LoadGame core_load_game = nullptr;
 UnloadGame core_unload_game = nullptr;
 Run core_run = nullptr;
 GetMemoryData core_get_memory_data = nullptr;
-GetMemorySize core_get_memory_size = nullptr;
+GetMemorySize core_get_memory_size = nullptr;\nGetSystemAvInfo core_get_system_av_info = nullptr;\ndouble core_fps = 60.0;\ndouble core_sample_rate = 32728.0;
 
 std::string system_directory;
 std::string save_directory;
@@ -253,7 +253,7 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
         load_symbol(core_unload_game, "retro_unload_game") &&
         load_symbol(core_run, "retro_run") &&
         load_symbol(core_get_memory_data, "retro_get_memory_data") &&
-        load_symbol(core_get_memory_size, "retro_get_memory_size");
+        load_symbol(core_get_memory_size, "retro_get_memory_size") &&\n        load_symbol(core_get_system_av_info, "retro_get_system_av_info");
 
     if (!symbols_ok || api_version() != RETRO_API_VERSION) {
         close_core_locked();
@@ -362,4 +362,16 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_sslink_android_NativeCore_nativeIsCoreLoaded(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(core_mutex);
     return core_handle != nullptr ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_com_sslink_android_NativeCore_nativeGetFps(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(core_mutex);
+    return core_fps;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_sslink_android_NativeCore_nativeGetSampleRate(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(core_mutex);
+    return static_cast<jint>(core_sample_rate);
 }
