@@ -75,7 +75,9 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
         running = result.startsWith("Jogo carregado")
 
         if (running) {
-            val fps = NativeCore.nativeGetFps().coerceIn(10.0, 240.0)\n            val frameDurationNanos = (1_000_000_000.0 / fps).toLong()\n            val audio = createAudioTrack(NativeCore.nativeGetSampleRate())
+            val fps = NativeCore.nativeGetFps().coerceIn(10.0, 240.0)
+            val frameDurationNanos = (1_000_000_000.0 / fps).toLong()
+            val audio = createAudioTrack(NativeCore.nativeGetSampleRate())
             audio.play()
             try {
                 while (isActive) {
@@ -99,7 +101,8 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                             audio.write(output.audio, 0, output.audio.size)
                         }
                     }
-                    val remainingNanos = frameDurationNanos - (System.nanoTime() - frameStartedAt)\n                    if (remainingNanos > 0) delay((remainingNanos / 1_000_000L).coerceAtLeast(1L))
+                    val remainingNanos = frameDurationNanos - (System.nanoTime() - frameStartedAt)
+                    if (remainingNanos > 0) delay((remainingNanos / 1_000_000L).coerceAtLeast(1L))
                 }
             } finally {
                 audio.pause()
