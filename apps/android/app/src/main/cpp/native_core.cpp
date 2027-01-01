@@ -63,6 +63,7 @@ double core_sample_rate = 32728.0;
 std::string system_directory;
 std::string save_directory;
 std::vector<uint32_t> video_pixels;
+std::atomic<uint32_t> video_callback_counter{0};
 unsigned video_width = 0;
 unsigned video_height = 0;
 std::vector<int16_t> audio_samples;
@@ -137,6 +138,11 @@ bool environment_callback(unsigned command, void* data) {
 
 void video_callback(const void* data, unsigned width, unsigned height, size_t pitch) {
     if (!data || width == 0 || height == 0 || pitch < width * sizeof(uint32_t)) return;
+    // The 3DS core can emit 60 video callbacks per second. On slower phones,
+    // converting and copying every full frame starves the audio writer. Keep
+    // the core running at its native rate but publish every second frame.
+    if ((video_callback_counter.fetch_add(1, std::memory_order_relaxed) & 1u) != 0u)
+        return;
     std::lock_guard<std::mutex> lock(state_mutex);
     video_width = width;
     video_height = height;
@@ -402,7 +408,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_sslink_android_NativeCore_nativeStopGame(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(core_mutex);
     close_core_locked();
-    { std::lock_guard<std::mutex> state_lock(state_mutex); video_pixels.clear(); audio_samples.clear(); video_width = video_height = 0; }
+    { std::lock_guard<std::mutex> state_lock(state_mutex); video_pixels.clear(); audio_samples.clear(); video_width = video_height = 0; video_callback_counter.store(0); }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
