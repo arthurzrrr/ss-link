@@ -76,10 +76,10 @@ bool environment_callback(unsigned command, void* data) {
             *static_cast<bool*>(data) = true;
             return true;
         case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
-            *static_cast<const char**>(data) = system_directory.c_str();
+            *static_cast<char**>(data) = const_cast<char*>(system_directory.c_str());
             return true;
         case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
-            *static_cast<const char**>(data) = save_directory.c_str();
+            *static_cast<char**>(data) = const_cast<char*>(save_directory.c_str());
             return true;
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: {
             auto* callback = static_cast<retro_log_callback*>(data);
