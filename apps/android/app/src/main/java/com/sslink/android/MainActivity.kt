@@ -1,0 +1,576 @@
+
+package com.sslink.android
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.sslink.android.ui.theme.SSLinkAndroidTheme
+import java.security.SecureRandom
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        setContent {
+            SSLinkAndroidTheme {
+                MainScreen()
+            }
+        }
+    }
+}
+
+private const val ROOM_ALPHABET =
+    "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+private fun generateRoomCode(): String {
+    val random = SecureRandom()
+    return buildString {
+        repeat(6) {
+            append(ROOM_ALPHABET[random.nextInt(ROOM_ALPHABET.length)])
+        }
+    }
+}
+
+private fun generateQrCode(content: String): Bitmap {
+    val size = 400
+    val matrix = QRCodeWriter().encode(
+        content,
+        BarcodeFormat.QR_CODE,
+        size,
+        size
+    )
+
+    val bitmap = Bitmap.createBitmap(
+        size,
+        size,
+        Bitmap.Config.ARGB_8888
+    )
+
+    for (x in 0 until size) {
+        for (y in 0 until size) {
+            bitmap.setPixel(
+                x,
+                y,
+                if (matrix[x, y]) Color.Black.toArgb()
+                else android.graphics.Color.WHITE
+            )
+        }
+    }
+
+    return bitmap
+}
+
+@Composable
+fun MainScreen() {
+    var roomCode by remember { mutableStateOf("") }
+    var status by remember {
+        mutableStateOf("Conecte-se com seus amigos e jogue junto.")
+    }
+    var connected by remember { mutableStateOf(false) }
+    var players by remember { mutableStateOf(emptyList<RoomPlayer>()) }
+
+    val context = LocalContext.current
+
+    val backgroundColor = Color(0xFF111318)
+    val cardColor = Color(0xFF20232B)
+    val accentColor = Color(0xFF3978E8)
+    val greenColor = Color(0xFF42D982)
+
+    val connection = remember {
+        RoomConnection { message ->
+            status = message
+            connected = message.startsWith("Conectado à sala!")
+        }
+    }
+
+    // Leitor de QR Code
+    val scanLauncher = rememberLauncherForActivityResult(
+        contract = ScanContract()
+    ) { result ->
+
+        val scannedContent = result.contents?.trim()
+
+        if (scannedContent != null) {
+            val scannedCode = scannedContent.uppercase()
+
+            if (
+                scannedCode.length == 6 &&
+                scannedCode.all { it in ROOM_ALPHABET }
+            ) {
+                roomCode = scannedCode
+                connection.connect(scannedCode)
+            } else {
+                status = "QR Code inválido. Escaneie o código de uma sala ss-link."
+            }
+        }
+    }
+
+    DisposableEffect(connection) {
+        connection.onPlayers = { updatedPlayers ->
+            players = updatedPlayers
+        }
+
+        onDispose {
+            connection.disconnect()
+        }
+    }
+
+    Scaffold(
+        containerColor = backgroundColor,
+        modifier = Modifier.fillMaxSize()
+    ) { innerPadding ->
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+
+            Text(
+                text = "ss-link",
+                fontSize = 38.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "CONNECT. PLAY TOGETHER.",
+                fontSize = 12.sp,
+                letterSpacing = 2.sp,
+                color = Color(0xFF9298A5)
+            )
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            if (connected) {
+
+                // LOBBY
+
+                Text(
+                    text = "WAITING ROOM",
+                    fontSize = 13.sp,
+                    letterSpacing = 2.sp,
+                    color = accentColor,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = "Lobby",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = cardColor
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+
+                        Text(
+                            text = "Players",
+                            color = Color.White,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        val orderedPlayers = players.sortedBy {
+                            if (it.isHost) 0 else 1
+                        }
+
+                        PlayerSlot(
+                            title = "PLAYER 1",
+                            player = orderedPlayers.getOrNull(0),
+                            cardColor = Color(0xFF292E3A),
+                            greenColor = greenColor
+                        )
+
+                        PlayerSlot(
+                            title = "PLAYER 2",
+                            player = orderedPlayers.getOrNull(1),
+                            cardColor = Color(0xFF292E3A),
+                            greenColor = greenColor
+                        )
+
+                        Text(
+                            text = "${players.size}/2 jogadores conectados",
+                            color = Color(0xFF9298A5),
+                            fontSize = 12.sp,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.End
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = cardColor
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+
+                        Text(
+                            text = "ROOM CODE",
+                            color = Color(0xFFADB2BE),
+                            fontSize = 12.sp,
+                            letterSpacing = 2.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        TextButton(
+                            onClick = {
+                                val clipboard =
+                                    context.getSystemService(
+                                        Context.CLIPBOARD_SERVICE
+                                    ) as ClipboardManager
+
+                                clipboard.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        "Room Code",
+                                        roomCode
+                                    )
+                                )
+
+                                Toast.makeText(
+                                    context,
+                                    "Código copiado!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        ) {
+                            Text(
+                                text = roomCode,
+                                color = greenColor,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 5.sp
+                            )
+                        }
+
+                        Text(
+                            text = "Toque no código para copiar",
+                            color = Color(0xFF9298A5),
+                            fontSize = 12.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(22.dp))
+
+                        val qrBitmap = remember(roomCode) {
+                            generateQrCode(roomCode)
+                        }
+
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "QR Code da sala",
+                            modifier = Modifier
+                                .size(190.dp)
+                                .background(
+                                    Color.White,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .padding(10.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "Compartilhe o código com seu amigo.",
+                            color = Color(0xFFADB2BE),
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Text(
+                            text = "O QR Code contém o código da sala.",
+                            color = Color(0xFF9298A5),
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        connection.disconnect()
+                        connected = false
+                        players = emptyList()
+                        roomCode = ""
+                        status = "Você saiu da sala."
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Leave Room")
+                }
+
+            } else {
+
+                // TELA INICIAL
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = cardColor
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+
+                        Text(
+                            text = "Multiplayer",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+
+                        Text(
+                            text = "Jogue com seus amigos através de uma sala.",
+                            fontSize = 14.sp,
+                            color = Color(0xFFADB2BE)
+                        )
+
+                        Button(
+                            onClick = {
+                                val newCode = generateRoomCode()
+                                roomCode = newCode
+                                connection.connect(newCode)
+                            },
+                            enabled = !connected,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentColor
+                            )
+                        ) {
+                            Text(
+                                text = "Create Room",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        HorizontalDivider(
+                            color = Color(0xFF383D49)
+                        )
+
+                        OutlinedTextField(
+                            value = roomCode,
+                            onValueChange = {
+                                roomCode = it.uppercase()
+                                    .filter { c -> c in ROOM_ALPHABET }
+                                    .take(6)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = {
+                                Text("Enter room code")
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Characters
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = accentColor,
+                                unfocusedBorderColor = Color(0xFF555B68),
+                                focusedPlaceholderColor = Color(0xFF9298A5),
+                                unfocusedPlaceholderColor = Color(0xFF9298A5),
+                                cursorColor = accentColor
+                            )
+                        )
+
+                        OutlinedButton(
+                            onClick = {
+                                connection.connect(roomCode)
+                            },
+                            enabled = !connected && roomCode.length == 6,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = "Join Room",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        // BOTÃO SCAN QR CODE
+
+                        OutlinedButton(
+                            onClick = {
+                                val options = ScanOptions().apply {
+                                    setDesiredBarcodeFormats(
+                                        ScanOptions.QR_CODE
+                                    )
+                                    setPrompt("Escaneie o QR Code da sala")
+                                    setBeepEnabled(false)
+                                    setOrientationLocked(false)
+                                }
+
+                                scanLauncher.launch(options)
+                            },
+                            enabled = !connected,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = "Scan QR Code",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = status,
+                    fontSize = 13.sp,
+                    color = Color(0xFFADB2BE),
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Text(
+                text = "ss-link Android • Early Development",
+                fontSize = 11.sp,
+                color = Color(0xFF656B78)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerSlot(
+    title: String,
+    player: RoomPlayer?,
+    cardColor: Color,
+    greenColor: Color
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = cardColor
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+
+            Column(
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = title,
+                    color = Color(0xFF9298A5),
+                    fontSize = 11.sp,
+                    letterSpacing = 1.5.sp
+                )
+
+                Spacer(modifier = Modifier.height(5.dp))
+
+                Text(
+                    text = player?.name ?: "Aguardando jogador...",
+                    color = if (player != null) Color.White
+                    else Color(0xFF777E8C),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                if (player?.isHost == true) {
+                    Text(
+                        text = "HOST",
+                        color = greenColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Text(
+                text = if (player != null) "● ONLINE" else "○ VAZIO",
+                color = if (player != null) greenColor
+                else Color(0xFF777E8C),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
