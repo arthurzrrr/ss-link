@@ -1,10 +1,12 @@
 package com.sslink.android
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.net.Uri
+import android.util.Base64
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
@@ -85,6 +89,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
     var clockStatus by remember { mutableStateOf("Verificando relógio do 3DS...") }
     var memoryRegionCount by remember { mutableIntStateOf(-1) }
     var gameStatus by remember { mutableStateOf("Aguardando leitura de Pokémon X/Y...") }
+    var performanceStatus by remember { mutableStateOf("Medição de desempenho iniciando...") }
 
     LaunchedEffect(uri) {
         if (uri == null) {
@@ -102,9 +107,11 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             val fps = NativeCore.nativeGetFps().coerceIn(10.0, 240.0)
             val frameDurationNanos = (1_000_000_000.0 / fps).toLong()
             val audio = createAudioTrack(NativeCore.nativeGetSampleRate())
-            // Keep every audio chunk: dropping old PCM blocks creates audible gaps.
-            // A deeper queue also absorbs short CPU/rendering spikes on slower phones.
-            val audioQueue = Channel<ShortArray>(capacity = 24)
+            // Never block emulation waiting for the speaker; prefer fresh audio over latency.
+            val audioQueue = Channel<ShortArray>(
+                capacity = 4,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST
+            )
             audio.play()
             val audioWriter = launch(Dispatchers.IO) {
                 for (samples in audioQueue) {
@@ -119,6 +126,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 }
             }
             var frameCounter = 0
+            var metricsStartedAt = System.nanoTime()
             try {
                 while (isActive) {
                     val frameStartedAt = System.nanoTime()
@@ -149,7 +157,19 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
 
                     output.bitmap?.let { frame = it }
                     if (output.audio.isNotEmpty()) {
-                        audioQueue.send(output.audio)
+                        audioQueue.trySend(output.audio)
+                    }
+                    if (frameCounter % 120 == 0) {
+                        val now = System.nanoTime()
+                        val elapsed = (now - metricsStartedAt).coerceAtLeast(1L)
+                        val measuredFps = 120.0 * 1_000_000_000.0 / elapsed
+                        performanceStatus = String.format(
+                            java.util.Locale.US,
+                            "FPS %.1f • underruns de áudio: %d",
+                            measuredFps,
+                            audio.underrunCount
+                        )
+                        metricsStartedAt = now
                     }
                     val remainingNanos = frameDurationNanos - (System.nanoTime() - frameStartedAt)
                     if (remainingNanos > 0) delay((remainingNanos / 1_000_000L).coerceAtLeast(1L))
@@ -187,6 +207,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             fontSize = 11.sp
         )
         Text(gameStatus, color = Color(0xFFB8C0CE), fontSize = 11.sp)
+        Text(performanceStatus, color = Color(0xFF8FBAA2), fontSize = 11.sp)
         Spacer(Modifier.height(10.dp))
 
         Box(
@@ -235,106 +256,93 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 Text("Aguardando o primeiro frame...", color = Color.White)
             }
 
-            // Lightweight translucent touch overlay inspired by Azahar's Android layout.
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 8.dp)
-                    .background(Color(0xCC171C25), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0x665F6C80), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                HoldPadButton("L", 10, Modifier.width(48.dp).height(30.dp), accent = true) { bit, down ->
-                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                }
-                HoldPadButton("SELECT", 2, Modifier.width(58.dp).height(27.dp), small = true) { bit, down ->
-                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                }
-                HoldPadButton("START", 3, Modifier.width(58.dp).height(27.dp), small = true) { bit, down ->
-                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                }
-                HoldPadButton("R", 11, Modifier.width(48.dp).height(30.dp), accent = true) { bit, down ->
-                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                }
-            }
-
-            // Eight-way digital D-pad: diagonals press two Libretro directions together.
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(8.dp)
-                    .background(Color(0xAA171C25), RoundedCornerShape(18.dp))
-                    .border(1.dp, Color(0x665F6C80), RoundedCornerShape(18.dp))
-                    .padding(5.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    HoldPadChordButton("↖", 4, 6, Modifier.size(36.dp)) { bits, down ->
-                        pressedMask = if (down) pressedMask or bits else pressedMask and bits.inv()
-                    }
-                    HoldPadButton("↑", 4, Modifier.size(36.dp)) { bit, down ->
-                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                    }
-                    HoldPadChordButton("↗", 4, 7, Modifier.size(36.dp)) { bits, down ->
-                        pressedMask = if (down) pressedMask or bits else pressedMask and bits.inv()
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    HoldPadButton("←", 6, Modifier.size(36.dp)) { bit, down ->
-                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                    }
-                    Box(Modifier.size(36.dp).padding(7.dp).background(Color(0xFF252B36), CircleShape))
-                    HoldPadButton("→", 7, Modifier.size(36.dp)) { bit, down ->
-                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    HoldPadChordButton("↙", 5, 6, Modifier.size(36.dp)) { bits, down ->
-                        pressedMask = if (down) pressedMask or bits else pressedMask and bits.inv()
-                    }
-                    HoldPadButton("↓", 5, Modifier.size(36.dp)) { bit, down ->
-                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                    }
-                    HoldPadChordButton("↘", 5, 7, Modifier.size(36.dp)) { bits, down ->
-                        pressedMask = if (down) pressedMask or bits else pressedMask and bits.inv()
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-                    .background(Color(0xAA171C25), RoundedCornerShape(18.dp))
-                    .border(1.dp, Color(0x665F6C80), RoundedCornerShape(18.dp))
-                    .padding(5.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                HoldPadButton("X", 9, Modifier.size(42.dp), accent = true) { bit, down ->
-                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    HoldPadButton("Y", 1, Modifier.size(42.dp), accent = true) { bit, down ->
-                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                    }
-                    Spacer(Modifier.width(24.dp))
-                    HoldPadButton("A", 8, Modifier.size(42.dp), accent = true) { bit, down ->
-                        pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                    }
-                }
-                HoldPadButton("B", 0, Modifier.size(42.dp), accent = true) { bit, down ->
-                    pressedMask = if (down) pressedMask or (1 shl bit) else pressedMask and (1 shl bit).inv()
-                }
+            OshanotterOverlay { bits, down ->
+                val nextMask = if (down) pressedMask or bits else pressedMask and bits.inv()
+                pressedMask = nextMask
+                NativeCore.nativeSetJoypadMask(nextMask)
             }
         }
     }
 
-    LaunchedEffect(pressedMask) {
-        NativeCore.nativeSetJoypadMask(pressedMask)
+}
+
+@Composable
+private fun OshanotterOverlay(onButtonChange: (Int, Boolean) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var overlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(context) {
+        overlayBitmap = withContext(Dispatchers.IO) {
+            val encoded = context.assets.open("overlays/oshanotter_nds_gray.png.b64")
+                .bufferedReader().use { it.readText() }
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
     }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        overlayBitmap?.let { bitmap ->
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Controles táteis Oshanotter",
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Normalized positions from Oshanotter's nds_gray.cfg.
+        // The four diagonal touch zones are invisible; only the cross artwork is shown.
+        TouchZone(0.116f, 0.875f, 0.178f, 0.070f, 1 shl 6, onButtonChange)
+        TouchZone(0.314f, 0.875f, 0.178f, 0.070f, 1 shl 7, onButtonChange)
+        TouchZone(0.21481f, 0.827f, 0.144f, 0.088f, 1 shl 4, onButtonChange)
+        TouchZone(0.21481f, 0.923f, 0.144f, 0.088f, 1 shl 5, onButtonChange)
+
+        // Invisible diagonal hit areas between the visible cardinal directions.
+        TouchZone(0.110f, 0.824f, 0.090f, 0.052f, (1 shl 4) or (1 shl 6), onButtonChange)
+        TouchZone(0.319f, 0.824f, 0.090f, 0.052f, (1 shl 4) or (1 shl 7), onButtonChange)
+        TouchZone(0.110f, 0.924f, 0.090f, 0.052f, (1 shl 5) or (1 shl 6), onButtonChange)
+        TouchZone(0.319f, 0.924f, 0.090f, 0.052f, (1 shl 5) or (1 shl 7), onButtonChange)
+
+        // A/B/X/Y buttons.
+        TouchZone(0.890f, 0.873f, 0.146f, 0.072f, 1 shl 8, onButtonChange)
+        TouchZone(0.777f, 0.93667f, 0.146f, 0.072f, 1 shl 0, onButtonChange)
+        TouchZone(0.777f, 0.81167f, 0.146f, 0.072f, 1 shl 9, onButtonChange)
+        TouchZone(0.669f, 0.873f, 0.146f, 0.072f, 1 shl 1, onButtonChange)
+
+        // L/R, Select and Start.
+        TouchZone(0.076f, 0.758f, 0.184f, 0.070f, 1 shl 10, onButtonChange)
+        TouchZone(0.9232f, 0.758f, 0.184f, 0.070f, 1 shl 11, onButtonChange)
+        TouchZone(0.414f, 0.9505f, 0.112f, 0.054f, 1 shl 2, onButtonChange)
+        TouchZone(0.591f, 0.9505f, 0.112f, 0.054f, 1 shl 3, onButtonChange)
+    }
+}
+
+@Composable
+private fun BoxWithConstraintsScope.TouchZone(
+    x: Float,
+    y: Float,
+    widthFraction: Float,
+    heightFraction: Float,
+    bits: Int,
+    onButtonChange: (Int, Boolean) -> Unit
+) {
+    val zoneWidth = maxWidth * widthFraction
+    val zoneHeight = maxHeight * heightFraction
+    Box(
+        modifier = Modifier
+            .offset(
+                x = maxWidth * x - zoneWidth / 2,
+                y = maxHeight * y - zoneHeight / 2
+            )
+            .size(zoneWidth, zoneHeight)
+            .pointerInput(bits) {
+                detectTapGestures(onPress = {
+                    onButtonChange(bits, true)
+                    tryAwaitRelease()
+                    onButtonChange(bits, false)
+                })
+            }
+    )
 }
 
 private data class QuadFrame(
@@ -457,17 +465,25 @@ private fun HoldPadChordButton(
 }
 
 private fun createAudioTrack(sampleRate: Int): AudioTrack {
-    val minimum = AudioTrack.getMinBufferSize(
-        sampleRate,
-        AudioFormat.CHANNEL_OUT_STEREO,
-        AudioFormat.ENCODING_PCM_16BIT
-    ).coerceAtLeast(sampleRate)
-    return AudioTrack(
-        AudioManager.STREAM_MUSIC,
-        sampleRate,
-        AudioFormat.CHANNEL_OUT_STEREO,
-        AudioFormat.ENCODING_PCM_16BIT,
-        minimum,
-        AudioTrack.MODE_STREAM
-    )
+    val channelMask = AudioFormat.CHANNEL_OUT_STEREO
+    val encoding = AudioFormat.ENCODING_PCM_16BIT
+    val minimum = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
+        .coerceAtLeast(sampleRate)
+    val format = AudioFormat.Builder()
+        .setEncoding(encoding)
+        .setSampleRate(sampleRate)
+        .setChannelMask(channelMask)
+        .build()
+    val attributes = android.media.AudioAttributes.Builder()
+        .setUsage(android.media.AudioAttributes.USAGE_GAME)
+        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+
+    return AudioTrack.Builder()
+        .setAudioAttributes(attributes)
+        .setAudioFormat(format)
+        .setBufferSizeInBytes(minimum)
+        .setTransferMode(AudioTrack.MODE_STREAM)
+        .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+        .build()
 }
