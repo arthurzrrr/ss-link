@@ -8,6 +8,9 @@ import android.media.AudioTrack
 import android.net.Uri
 import android.util.Base64
 import android.os.Bundle
+import android.os.Build
+import android.os.PerformanceHintManager
+import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
@@ -42,6 +45,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
 
 class EmulatorActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -137,11 +142,22 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             var reusableBitmap: Bitmap? = null
             var reusableWidth = 0
             var reusableHeight = 0
+            var performanceHintSession: PerformanceHintManager.Session? = null
+            val emulationDispatcher = Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "ss-link-azahar-emulation")
+            }.asCoroutineDispatcher()
             try {
                 while (isActive) {
                     val frameStartedAt = System.nanoTime()
                     frameCounter += 1
-                    val output = withContext(Dispatchers.Default) {
+                    val output = withContext(emulationDispatcher) {
+                        val workStartedAt = System.nanoTime()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && performanceHintSession == null) {
+                            performanceHintSession = runCatching {
+                                getSystemService(PerformanceHintManager::class.java)
+                                    ?.createHintSession(intArrayOf(Process.myTid()), frameDurationNanos)
+                            }.getOrNull()
+                        }
                         val clockUpdated = NativeCore.nativeSetGameClock(AzaharGameClock.millisecondsSince2000())
                         val coreStartedAt = System.nanoTime()
                         NativeCore.nativeRunFrame()
@@ -168,6 +184,8 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         }
                         val videoElapsed = System.nanoTime() - videoStartedAt
                         val samples = NativeCore.nativeDrainAudio()
+                        val actualWorkNanos = (System.nanoTime() - workStartedAt).coerceAtLeast(1L)
+                        runCatching { performanceHintSession?.reportActualWorkDuration(actualWorkNanos) }
                         QuadFrame(bitmap, samples, clockUpdated, probe, coreElapsed, videoElapsed)
                     }
                     clockStatus = if (output.clockUpdated) {
@@ -212,6 +230,11 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     if (remainingNanos > 0) delay((remainingNanos / 1_000_000L).coerceAtLeast(1L))
                 }
             } finally {
+                withContext(emulationDispatcher) {
+                    runCatching { performanceHintSession?.close() }
+                    performanceHintSession = null
+                }
+                emulationDispatcher.close()
                 audioQueue.close()
                 audioWriter.join()
                 audio.pause()
