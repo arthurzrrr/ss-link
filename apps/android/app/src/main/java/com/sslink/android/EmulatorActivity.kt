@@ -1,6 +1,5 @@
 package com.sslink.android
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -26,11 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class EmulatorActivity : ComponentActivity() {
@@ -61,6 +58,8 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
     var frame by remember { mutableStateOf<Bitmap?>(null) }
     var running by remember { mutableStateOf(false) }
     var pressedMask by remember { mutableIntStateOf(0) }
+    var clockStatus by remember { mutableStateOf("Verificando relógio do 3DS...") }
+    var memoryRegionCount by remember { mutableIntStateOf(-1) }
 
     LaunchedEffect(uri) {
         if (uri == null) {
@@ -79,17 +78,28 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             val frameDurationNanos = (1_000_000_000.0 / fps).toLong()
             val audio = createAudioTrack(NativeCore.nativeGetSampleRate())
             audio.play()
+            var frameCounter = 0
             try {
                 while (isActive) {
                     val frameStartedAt = System.nanoTime()
+                    frameCounter += 1
                     val output = withContext(Dispatchers.Default) {
-                        NativeCore.nativeSetGameClock(AzaharGameClock.millisecondsSince2000())
+                        val clockUpdated = NativeCore.nativeSetGameClock(AzaharGameClock.millisecondsSince2000())
                         NativeCore.nativeRunFrame()
+                        val regions = if (frameCounter % 120 == 0) AzaharGameMemory.regions().size else -1
                         val width = NativeCore.nativeGetVideoWidth()
                         val height = NativeCore.nativeGetVideoHeight()
                         val pixels = NativeCore.nativeGetVideoFrame()
                         val samples = NativeCore.nativeDrainAudio()
-                        QuadFrame(width, height, pixels, samples)
+                        QuadFrame(width, height, pixels, samples, clockUpdated, regions)
+                    }
+                    clockStatus = if (output.clockUpdated) {
+                        "Relógio do 3DS: ativo"
+                    } else {
+                        "Relógio do 3DS: indisponível no núcleo"
+                    }
+                    if (output.memoryRegionCount >= 0) {
+                        memoryRegionCount = output.memoryRegionCount
                     }
 
                     if (output.width > 0 && output.height > 0 &&
@@ -131,6 +141,11 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
         }
 
         Text(status, color = Color(0xFFB8C0CE), fontSize = 12.sp)
+        Text(
+            text = "$clockStatus • Memória: ${if (memoryRegionCount < 0) "aguardando" else "$memoryRegionCount regiões"}",
+            color = Color(0xFF8FBAA2),
+            fontSize = 11.sp
+        )
         Spacer(Modifier.height(10.dp))
 
         Box(
@@ -210,7 +225,9 @@ private data class QuadFrame(
     val width: Int,
     val height: Int,
     val pixels: IntArray,
-    val audio: ShortArray
+    val audio: ShortArray,
+    val clockUpdated: Boolean,
+    val memoryRegionCount: Int
 )
 
 @Composable
