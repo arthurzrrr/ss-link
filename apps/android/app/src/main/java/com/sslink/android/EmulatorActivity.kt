@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
@@ -143,6 +144,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             var reusableWidth = 0
             var reusableHeight = 0
             var performanceHintSession: PerformanceHintManager.Session? = null
+            var performanceHintAttempted = false
             val emulationDispatcher = Executors.newSingleThreadExecutor { runnable ->
                 Thread(runnable, "ss-link-azahar-emulation")
             }.asCoroutineDispatcher()
@@ -152,9 +154,10 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     frameCounter += 1
                     val output = withContext(emulationDispatcher) {
                         val workStartedAt = System.nanoTime()
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && performanceHintSession == null) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !performanceHintAttempted) {
+                            performanceHintAttempted = true
                             performanceHintSession = runCatching {
-                                getSystemService(PerformanceHintManager::class.java)
+                                context.getSystemService(PerformanceHintManager::class.java)
                                     ?.createHintSession(intArrayOf(Process.myTid()), frameDurationNanos)
                             }.getOrNull()
                         }
@@ -230,7 +233,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     if (remainingNanos > 0) delay((remainingNanos / 1_000_000L).coerceAtLeast(1L))
                 }
             } finally {
-                withContext(emulationDispatcher) {
+                withContext(NonCancellable + emulationDispatcher) {
                     runCatching { performanceHintSession?.close() }
                     performanceHintSession = null
                 }
