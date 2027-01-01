@@ -129,7 +129,9 @@ bool environment_callback(unsigned command, void* data) {
         case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
             return true;
         case RETRO_ENVIRONMENT_GET_JIT_CAPABLE:
-            *static_cast<bool*>(data) = false;
+            // Android ARM64 supports executable memory and Azahar's Dynarmic
+            // JIT. This frontend is not subject to the iOS JIT restrictions.
+            *static_cast<bool*>(data) = true;
             return true;
         default:
             return false;
