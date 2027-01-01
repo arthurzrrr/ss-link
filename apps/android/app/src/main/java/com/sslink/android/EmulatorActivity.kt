@@ -84,6 +84,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var status by remember { mutableStateOf("Preparando Azahar...") }
     var frame by remember { mutableStateOf<Bitmap?>(null) }
+    var frameRevision by remember { mutableIntStateOf(0) }
     var running by remember { mutableStateOf(false) }
     var pressedMask by remember { mutableIntStateOf(0) }
     var clockStatus by remember { mutableStateOf("Verificando relógio do 3DS...") }
@@ -127,6 +128,10 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             }
             var frameCounter = 0
             var metricsStartedAt = System.nanoTime()
+            var reusablePixels: IntArray? = null
+            var reusableBitmap: Bitmap? = null
+            var reusableWidth = 0
+            var reusableHeight = 0
             try {
                 while (isActive) {
                     val frameStartedAt = System.nanoTime()
@@ -137,11 +142,22 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         val probe = if (frameCounter % 120 == 0) AzaharGameProbe.inspect() else null
                         val width = NativeCore.nativeGetVideoWidth()
                         val height = NativeCore.nativeGetVideoHeight()
-                        val pixels = NativeCore.nativeGetVideoFrame()
-                        val bitmap = if (width > 0 && height > 0 &&
-                            pixels.size == width * height) {
-                            Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-                        } else null
+                        var bitmap: Bitmap? = null
+                        if (width > 0 && height > 0 && width * height <= 4_000_000) {
+                            if (reusablePixels == null || reusableWidth != width || reusableHeight != height) {
+                                reusablePixels = IntArray(width * height)
+                                reusableBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                                reusableWidth = width
+                                reusableHeight = height
+                            }
+                            val pixels = reusablePixels
+                            val targetBitmap = reusableBitmap
+                            if (pixels != null && targetBitmap != null &&
+                                NativeCore.nativeCopyVideoFrame(pixels)) {
+                                targetBitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+                                bitmap = targetBitmap
+                            }
+                        }
                         val samples = NativeCore.nativeDrainAudio()
                         QuadFrame(bitmap, samples, clockUpdated, probe)
                     }
@@ -155,7 +171,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         gameStatus = probe.status
                     }
 
-                    output.bitmap?.let { frame = it }
+                    output.bitmap?.let { frame = it; frameRevision += 1 }
                     if (output.audio.isNotEmpty()) {
                         audioQueue.trySend(output.audio)
                     }
@@ -218,7 +234,8 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             contentAlignment = Alignment.Center
         ) {
             val currentFrame = frame
-            if (currentFrame != null) {
+            val currentFrameRevision = frameRevision
+            if (currentFrame != null && currentFrameRevision >= 0) {
                 Image(
                     bitmap = currentFrame.asImageBitmap(),
                     contentDescription = "Tela do Nintendo 3DS",
