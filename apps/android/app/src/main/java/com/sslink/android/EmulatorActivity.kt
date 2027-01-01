@@ -140,6 +140,11 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             var videoTimeNanos = 0L
             var audioSampleTotal = 0L
             var lastUnderrunCount = audio.underrunCount
+            // Match audio playback duration to the measured emulation speed.
+            // Pitch stays at 1.0 so slow emulation does not lower the sound pitch.
+            var audioSpeed = 1.0f
+            var audioSpeedWindowStartedAt = System.nanoTime()
+            var audioSpeedWindowFrames = 0
             var reusablePixels: IntArray? = null
             var reusableBitmap: Bitmap? = null
             var reusableWidth = 0
@@ -206,6 +211,22 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     if (output.audio.isNotEmpty()) {
                         audioQueue.trySend(output.audio)
                     }
+                    audioSpeedWindowFrames += 1
+                    if (audioSpeedWindowFrames >= 30) {
+                        val now = System.nanoTime()
+                        val elapsed = (now - audioSpeedWindowStartedAt).coerceAtLeast(1L)
+                        val measuredFps = audioSpeedWindowFrames * 1_000_000_000.0 / elapsed
+                        val targetSpeed = (measuredFps / fps).toFloat().coerceIn(0.50f, 1.0f)
+                        audioSpeed = (audioSpeed * 0.55f + targetSpeed * 0.45f)
+                            .coerceIn(0.50f, 1.0f)
+                        runCatching {
+                            audio.setPlaybackParams(
+                                audio.playbackParams.setSpeed(audioSpeed).setPitch(1.0f)
+                            )
+                        }
+                        audioSpeedWindowFrames = 0
+                        audioSpeedWindowStartedAt = now
+                    }
                     coreTimeNanos += output.coreTimeNanos
                     videoTimeNanos += output.videoTimeNanos
                     audioSampleTotal += output.audio.size
@@ -217,11 +238,12 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         val underrunDelta = (underruns - lastUnderrunCount).coerceAtLeast(0)
                         performanceStatus = String.format(
                             java.util.Locale.US,
-                            "FPS %.1f • núcleo %.1f ms • vídeo %.1f ms • áudio %.0f amostras/quadro • underruns +%d",
+                            "FPS %.1f • núcleo %.1f ms • vídeo %.1f ms • áudio %.0f amostras/quadro • x%.2f • underruns +%d",
                             measuredFps,
                             coreTimeNanos / 120_000_000.0,
                             videoTimeNanos / 120_000_000.0,
                             audioSampleTotal / 120.0,
+                            audioSpeed,
                             underrunDelta
                         )
                         lastUnderrunCount = underruns
