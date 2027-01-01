@@ -1,33 +1,55 @@
 package com.sslink.android
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import java.io.File
 
 /**
- * Extracts the Azahar libretro core bundled in the APK into app-private storage
- * and asks the JNI loader to validate its libretro entry points.
- *
- * This does not start a game yet; the libretro frontend is a separate stage.
+ * Copies the selected user-owned ROM and bundled Azahar core into app-private
+ * storage, then starts the libretro frontend through JNI.
  */
 object AzaharCoreInstaller {
-    private const val ASSET_PATH = "azahar/azahar_libretro.so"
-    private const val CORE_FILE_NAME = "azahar_libretro.so"
+    private const val CORE_ASSET = "azahar/azahar_libretro.so"
+    private const val CORE_NAME = "azahar_libretro.so"
 
-    fun installAndLoad(context: Context): String {
-        val coreFile = File(context.noBackupFilesDir, CORE_FILE_NAME)
-        val assetLength = context.assets.open(ASSET_PATH).use { it.available().toLong() }
+    fun installAndStart(context: Context, romUri: Uri): String {
+        val root = File(context.filesDir, "azahar").apply { mkdirs() }
+        val coreDir = File(root, "core").apply { mkdirs() }
+        val saveDir = File(root, "saves").apply { mkdirs() }
+        val systemDir = File(root, "system").apply { mkdirs() }
+        val romDir = File(root, "roms").apply { mkdirs() }
 
-        if (!coreFile.exists() || coreFile.length() != assetLength) {
-            val temporaryFile = File(context.noBackupFilesDir, "$CORE_FILE_NAME.tmp")
-            context.assets.open(ASSET_PATH).use { input ->
-                temporaryFile.outputStream().use { output -> input.copyTo(output) }
-            }
-            if (!temporaryFile.renameTo(coreFile)) {
-                temporaryFile.delete()
-                return "Não foi possível instalar o núcleo Azahar no armazenamento do app."
-            }
+        val coreFile = File(coreDir, CORE_NAME)
+        context.assets.open(CORE_ASSET).use { input ->
+            coreFile.outputStream().use { output -> input.copyTo(output) }
         }
 
-        return NativeCore.nativeLoadCore(coreFile.absolutePath)
+        val displayName = context.contentResolver.query(
+            romUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        } ?: "selected_game.3ds"
+
+        val safeName = displayName.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val extension = safeName.substringAfterLast('.', "3ds").lowercase()
+        val romFile = File(romDir, "selected_game.$extension")
+        val input = context.contentResolver.openInputStream(romUri)
+            ?: return "Não foi possível abrir o arquivo selecionado."
+        input.use { source ->
+            romFile.outputStream().use { output -> source.copyTo(output) }
+        }
+
+        if (!romFile.exists() || romFile.length() == 0L) {
+            return "O arquivo selecionado está vazio ou não pôde ser copiado."
+        }
+
+        return NativeCore.nativeStartGame(
+            coreFile.absolutePath,
+            romFile.absolutePath,
+            saveDir.absolutePath,
+            systemDir.absolutePath
+        )
     }
 }
