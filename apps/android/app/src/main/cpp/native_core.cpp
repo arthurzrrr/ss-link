@@ -200,6 +200,9 @@ void close_core_locked() {
     core_run = nullptr;
     core_get_memory_data = nullptr;
     core_get_memory_size = nullptr;
+    core_get_system_av_info = nullptr;
+    core_fps = 60.0;
+    core_sample_rate = 32728.0;
 }
 
 jstring make_string(JNIEnv* env, const std::string& value) {
