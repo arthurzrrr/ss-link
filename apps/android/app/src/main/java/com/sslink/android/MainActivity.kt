@@ -5,9 +5,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -102,6 +104,23 @@ fun MainScreen() {
     var players by remember { mutableStateOf(emptyList<RoomPlayer>()) }
 
     val context = LocalContext.current
+    val romPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+                // Alguns provedores não oferecem permissão persistente; a cópia é imediata.
+            }
+            context.startActivity(
+                Intent(context, EmulatorActivity::class.java)
+                    .putExtra(EmulatorActivity.EXTRA_ROM_URI, uri.toString())
+            )
+        }
+    }
 
     val backgroundColor = Color(0xFF111318)
     val cardColor = Color(0xFF20232B)
@@ -177,7 +196,17 @@ fun MainScreen() {
                 color = Color(0xFF9298A5)
             )
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(20.dp))
+
+            OutlinedButton(
+                onClick = { romPicker.launch(arrayOf("*/*")) },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Abrir ROM do Nintendo 3DS")
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             if (connected) {
 
