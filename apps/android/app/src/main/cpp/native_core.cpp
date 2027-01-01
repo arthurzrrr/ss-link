@@ -1,116 +1,362 @@
 #include <jni.h>
 #include <dlfcn.h>
 
-#include <array>
+#include "libretro.h"
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <mutex>
-#include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
-std::mutex core_mutex;
+using SetEnvironment = void (*)(retro_environment_t);
+using SetVideo = void (*)(retro_video_refresh_t);
+using SetAudioBatch = void (*)(retro_audio_sample_batch_t);
+using SetInputPoll = void (*)(retro_input_poll_t);
+using SetInputState = void (*)(retro_input_state_t);
+using Init = void (*)();
+using Deinit = void (*)();
+using LoadGame = bool (*)(const retro_game_info*);
+using UnloadGame = void (*)();
+using Run = void (*)();
+using ApiVersion = unsigned (*)();
+using GetMemoryData = void* (*)(unsigned);
+using GetMemorySize = size_t (*)(unsigned);
+
+std::mutex state_mutex;
 void* core_handle = nullptr;
+bool initialized = false;
+bool game_loaded = false;
+SetEnvironment core_set_environment = nullptr;
+SetVideo core_set_video = nullptr;
+SetAudioBatch core_set_audio_batch = nullptr;
+SetInputPoll core_set_input_poll = nullptr;
+SetInputState core_set_input_state = nullptr;
+Init core_init = nullptr;
+Deinit core_deinit = nullptr;
+LoadGame core_load_game = nullptr;
+UnloadGame core_unload_game = nullptr;
+Run core_run = nullptr;
+GetMemoryData core_get_memory_data = nullptr;
+GetMemorySize core_get_memory_size = nullptr;
 
-constexpr std::array<const char*, 24> required_symbols = {
-    "retro_api_version",
-    "retro_set_environment",
-    "retro_set_video_refresh",
-    "retro_set_audio_sample",
-    "retro_set_audio_sample_batch",
-    "retro_set_input_poll",
-    "retro_set_input_state",
-    "retro_init",
-    "retro_deinit",
-    "retro_get_system_info",
-    "retro_get_system_av_info",
-    "retro_set_controller_port_device",
-    "retro_reset",
-    "retro_run",
-    "retro_serialize_size",
-    "retro_serialize",
-    "retro_unserialize",
-    "retro_cheat_reset",
-    "retro_cheat_set",
-    "retro_load_game",
-    "retro_unload_game",
-    "retro_get_region",
-    "retro_get_memory_data",
-    "retro_get_memory_size",
-};
+std::string system_directory;
+std::string save_directory;
+std::vector<uint32_t> video_pixels;
+unsigned video_width = 0;
+unsigned video_height = 0;
+std::vector<int16_t> audio_samples;
+uint16_t joypad_mask = 0;
+int16_t pointer_x = 0;
+int16_t pointer_y = 0;
+bool pointer_pressed = false;
 
-std::string inspect_core(void* handle) {
-    std::ostringstream missing;
-    bool first = true;
-    for (const char* symbol : required_symbols) {
-        dlerror();
-        if (dlsym(handle, symbol) == nullptr) {
-            if (!first) missing << ", ";
-            missing << symbol;
-            first = false;
-        }
-    }
-
-    if (!first) {
-        return "Biblioteca encontrada, mas faltam funções libretro: " + missing.str();
-    }
-
-    using ApiVersion = unsigned (*)();
-    auto api_version = reinterpret_cast<ApiVersion>(dlsym(handle, "retro_api_version"));
-    const unsigned version = api_version();
-    if (version != 1) {
-        return "Versão libretro incompatível: " + std::to_string(version);
-    }
-    return "Núcleo Azahar carregado. API libretro v1; pronto para conectar o frontend.";
+void log_message(retro_log_level level, const char* format, ...) {
+    const char* tag = level >= RETRO_LOG_ERROR ? "E" : level >= RETRO_LOG_WARN ? "W" : "I";
+    va_list args;
+    va_start(args, format);
+    __android_log_vprint(
+        level >= RETRO_LOG_ERROR ? ANDROID_LOG_ERROR :
+        level >= RETRO_LOG_WARN ? ANDROID_LOG_WARN : ANDROID_LOG_INFO,
+        "ss-link/Azahar", format, args);
+    va_end(args);
+    (void)tag;
 }
-}  // namespace
+
+bool environment_callback(unsigned command, void* data) {
+    switch (command) {
+        case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+            *static_cast<bool*>(data) = true;
+            return true;
+        case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+            *static_cast<const char**>(data) = system_directory.c_str();
+            return true;
+        case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+            *static_cast<const char**>(data) = save_directory.c_str();
+            return true;
+        case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: {
+            auto* callback = static_cast<retro_log_callback*>(data);
+            callback->log = log_message;
+            return true;
+        }
+        case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+            *static_cast<unsigned*>(data) = 2;
+            return true;
+        case RETRO_ENVIRONMENT_GET_LANGUAGE:
+            *static_cast<unsigned*>(data) = RETRO_LANGUAGE_PORTUGUESE_BRAZIL;
+            return true;
+        case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
+            *static_cast<bool*>(data) = true;
+            return true;
+        case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+            return *static_cast<retro_pixel_format*>(data) == RETRO_PIXEL_FORMAT_XRGB8888;
+        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+        case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+        case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+        case RETRO_ENVIRONMENT_SET_GEOMETRY:
+        case RETRO_ENVIRONMENT_SET_MESSAGE:
+        case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
+        case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+            return true;
+        case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+            *static_cast<bool*>(data) = false;
+            return true;
+        case RETRO_ENVIRONMENT_GET_VARIABLE:
+            if (data) static_cast<retro_variable*>(data)->value = nullptr;
+            return false;
+        case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
+            return true;
+        case RETRO_ENVIRONMENT_GET_JIT_CAPABLE:
+            *static_cast<bool*>(data) = false;
+            return true;
+        default:
+            return false;
+    }
+}
+
+void video_callback(const void* data, unsigned width, unsigned height, size_t pitch) {
+    if (!data || width == 0 || height == 0 || pitch < width * sizeof(uint32_t)) return;
+    std::lock_guard<std::mutex> lock(state_mutex);
+    video_width = width;
+    video_height = height;
+    video_pixels.resize(static_cast<size_t>(width) * height);
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    for (unsigned y = 0; y < height; ++y) {
+        std::memcpy(video_pixels.data() + static_cast<size_t>(y) * width,
+                    bytes + static_cast<size_t>(y) * pitch,
+                    static_cast<size_t>(width) * sizeof(uint32_t));
+    }
+}
+
+size_t audio_callback(const int16_t* data, size_t frames) {
+    if (!data || frames == 0) return frames;
+    std::lock_guard<std::mutex> lock(state_mutex);
+    const size_t samples = frames * 2;
+    constexpr size_t max_samples = 96000;
+    if (audio_samples.size() + samples > max_samples) {
+        const size_t excess = audio_samples.size() + samples - max_samples;
+        audio_samples.erase(audio_samples.begin(), audio_samples.begin() +
+                            static_cast<std::ptrdiff_t>(std::min(excess, audio_samples.size())));
+    }
+    audio_samples.insert(audio_samples.end(), data, data + samples);
+    return frames;
+}
+
+void input_poll_callback() {}
+
+int16_t input_state_callback(unsigned port, unsigned device, unsigned index, unsigned id) {
+    (void)index;
+    if (port != 0) return 0;
+    if (device == RETRO_DEVICE_JOYPAD) {
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<int16_t>(joypad_mask);
+        if (id < 16) return (joypad_mask & (1u << id)) ? 1 : 0;
+    }
+    if (device == RETRO_DEVICE_POINTER) {
+        if (id == RETRO_DEVICE_ID_POINTER_X) return pointer_x;
+        if (id == RETRO_DEVICE_ID_POINTER_Y) return pointer_y;
+        if (id == RETRO_DEVICE_ID_POINTER_PRESSED) return pointer_pressed ? 1 : 0;
+        if (id == RETRO_DEVICE_ID_POINTER_COUNT) return pointer_pressed ? 1 : 0;
+    }
+    return 0;
+}
+
+template <typename T>
+bool load_symbol(T& target, const char* name) {
+    target = reinterpret_cast<T>(dlsym(core_handle, name));
+    return target != nullptr;
+}
+
+void close_core_locked() {
+    if (game_loaded && core_unload_game) core_unload_game();
+    game_loaded = false;
+    if (initialized && core_deinit) core_deinit();
+    initialized = false;
+    if (core_handle) dlclose(core_handle);
+    core_handle = nullptr;
+    core_set_environment = nullptr;
+    core_set_video = nullptr;
+    core_set_audio_batch = nullptr;
+    core_set_input_poll = nullptr;
+    core_set_input_state = nullptr;
+    core_init = nullptr;
+    core_deinit = nullptr;
+    core_load_game = nullptr;
+    core_unload_game = nullptr;
+    core_run = nullptr;
+    core_get_memory_data = nullptr;
+    core_get_memory_size = nullptr;
+}
+
+jstring make_string(JNIEnv* env, const std::string& value) {
+    return env->NewStringUTF(value.c_str());
+}
+} // namespace
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_sslink_android_NativeCore_nativeLoadCore(
-    JNIEnv* env, jobject /* thiz */, jstring path) {
-    if (path == nullptr) {
-        return env->NewStringUTF("Caminho do núcleo vazio.");
-    }
+Java_com_sslink_android_NativeCore_nativeStartGame(
+    JNIEnv* env, jobject, jstring core_path, jstring game_path,
+    jstring save_path, jstring system_path) {
+    if (!core_path || !game_path || !save_path || !system_path)
+        return make_string(env, "Caminho do núcleo, jogo ou diretório está vazio.");
 
-    const char* chars = env->GetStringUTFChars(path, nullptr);
-    if (chars == nullptr) {
-        return env->NewStringUTF("Não foi possível ler o caminho do núcleo.");
+    const char* core_chars = env->GetStringUTFChars(core_path, nullptr);
+    const char* game_chars = env->GetStringUTFChars(game_path, nullptr);
+    const char* save_chars = env->GetStringUTFChars(save_path, nullptr);
+    const char* system_chars = env->GetStringUTFChars(system_path, nullptr);
+    if (!core_chars || !game_chars || !save_chars || !system_chars) {
+        if (core_chars) env->ReleaseStringUTFChars(core_path, core_chars);
+        if (game_chars) env->ReleaseStringUTFChars(game_path, game_chars);
+        if (save_chars) env->ReleaseStringUTFChars(save_path, save_chars);
+        if (system_chars) env->ReleaseStringUTFChars(system_path, system_chars);
+        return make_string(env, "Não foi possível ler os caminhos.");
     }
-    const std::string core_path(chars);
-    env->ReleaseStringUTFChars(path, chars);
+    const std::string core_file(core_chars), game_file(game_chars);
+    save_directory = save_chars;
+    system_directory = system_chars;
+    env->ReleaseStringUTFChars(core_path, core_chars);
+    env->ReleaseStringUTFChars(game_path, game_chars);
+    env->ReleaseStringUTFChars(save_path, save_chars);
+    env->ReleaseStringUTFChars(system_path, system_chars);
 
-    std::lock_guard<std::mutex> lock(core_mutex);
-    if (core_handle != nullptr) {
-        dlclose(core_handle);
-        core_handle = nullptr;
-    }
+    std::lock_guard<std::mutex> lock(state_mutex);
+    close_core_locked();
+    video_pixels.clear();
+    audio_samples.clear();
 
-    dlerror();
-    core_handle = dlopen(core_path.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (core_handle == nullptr) {
+    core_handle = dlopen(core_file.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!core_handle) {
         const char* error = dlerror();
-        return env->NewStringUTF(error != nullptr ? error : "Falha ao abrir o núcleo.");
+        return make_string(env, error ? error : "Falha ao abrir o núcleo Azahar.");
     }
 
-    const std::string result = inspect_core(core_handle);
-    if (result.rfind("Núcleo Azahar carregado.", 0) != 0) {
-        dlclose(core_handle);
-        core_handle = nullptr;
+    ApiVersion api_version = nullptr;
+    const bool symbols_ok =
+        load_symbol(api_version, "retro_api_version") &&
+        load_symbol(core_set_environment, "retro_set_environment") &&
+        load_symbol(core_set_video, "retro_set_video_refresh") &&
+        load_symbol(core_set_audio_batch, "retro_set_audio_sample_batch") &&
+        load_symbol(core_set_input_poll, "retro_set_input_poll") &&
+        load_symbol(core_set_input_state, "retro_set_input_state") &&
+        load_symbol(core_init, "retro_init") &&
+        load_symbol(core_deinit, "retro_deinit") &&
+        load_symbol(core_load_game, "retro_load_game") &&
+        load_symbol(core_unload_game, "retro_unload_game") &&
+        load_symbol(core_run, "retro_run") &&
+        load_symbol(core_get_memory_data, "retro_get_memory_data") &&
+        load_symbol(core_get_memory_size, "retro_get_memory_size");
+
+    if (!symbols_ok || api_version() != RETRO_API_VERSION) {
+        close_core_locked();
+        return make_string(env, "O núcleo não oferece uma API libretro v1 completa.");
     }
-    return env->NewStringUTF(result.c_str());
+
+    core_set_environment(environment_callback);
+    core_set_video(video_callback);
+    core_set_audio_batch(audio_callback);
+    core_set_input_poll(input_poll_callback);
+    core_set_input_state(input_state_callback);
+    core_init();
+    initialized = true;
+
+    retro_game_info info{};
+    info.path = game_file.c_str();
+    if (!core_load_game(&info)) {
+        close_core_locked();
+        return make_string(env, "Azahar recusou a ROM. Verifique se ela está descriptografada e é compatível.");
+    }
+    game_loaded = true;
+    return make_string(env, "Jogo carregado pelo núcleo Azahar. Frontend libretro ativo.");
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_sslink_android_NativeCore_nativeUnloadCore(
-    JNIEnv* /* env */, jobject /* thiz */) {
-    std::lock_guard<std::mutex> lock(core_mutex);
-    if (core_handle != nullptr) {
-        dlclose(core_handle);
-        core_handle = nullptr;
-    }
+Java_com_sslink_android_NativeCore_nativeRunFrame(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    if (game_loaded && core_run) core_run();
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_sslink_android_NativeCore_nativeGetVideoFrame(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    if (video_pixels.empty()) return env->NewIntArray(0);
+    const jsize size = static_cast<jsize>(video_pixels.size());
+    jintArray result = env->NewIntArray(size);
+    if (result) env->SetIntArrayRegion(result, 0, size,
+        reinterpret_cast<const jint*>(video_pixels.data()));
+    return result;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_sslink_android_NativeCore_nativeGetVideoWidth(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    return static_cast<jint>(video_width);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_sslink_android_NativeCore_nativeGetVideoHeight(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    return static_cast<jint>(video_height);
+}
+
+extern "C" JNIEXPORT jshortArray JNICALL
+Java_com_sslink_android_NativeCore_nativeDrainAudio(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    const jsize size = static_cast<jsize>(audio_samples.size());
+    jshortArray result = env->NewShortArray(size);
+    if (result && size > 0)
+        env->SetShortArrayRegion(result, 0, size, audio_samples.data());
+    audio_samples.clear();
+    return result;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sslink_android_NativeCore_nativeSetJoypadMask(JNIEnv*, jobject, jint mask) {
+    joypad_mask = static_cast<uint16_t>(mask & 0xFFFF);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sslink_android_NativeCore_nativeSetPointer(JNIEnv*, jobject, jint x, jint y, jboolean pressed) {
+    pointer_x = static_cast<int16_t>(std::clamp(x, -32767, 32767));
+    pointer_y = static_cast<int16_t>(std::clamp(y, -32767, 32767));
+    pointer_pressed = pressed == JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_sslink_android_NativeCore_nativeGetMemorySize(JNIEnv*, jobject, jint id) {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    return game_loaded && core_get_memory_size ? static_cast<jlong>(core_get_memory_size(static_cast<unsigned>(id))) : 0;
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_sslink_android_NativeCore_nativeReadMemory(JNIEnv* env, jobject, jint id, jint offset, jint length) {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    if (!game_loaded || !core_get_memory_data || offset < 0 || length < 0)
+        return env->NewByteArray(0);
+    const size_t size = core_get_memory_size(static_cast<unsigned>(id));
+    void* data = core_get_memory_data(static_cast<unsigned>(id));
+    if (!data || static_cast<size_t>(offset) > size || static_cast<size_t>(length) > size - static_cast<size_t>(offset))
+        return env->NewByteArray(0);
+    jbyteArray result = env->NewByteArray(length);
+    if (result && length > 0)
+        env->SetByteArrayRegion(result, 0, length, reinterpret_cast<const jbyte*>(data) + offset);
+    return result;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sslink_android_NativeCore_nativeStopGame(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    close_core_locked();
+    video_pixels.clear();
+    audio_samples.clear();
+    video_width = video_height = 0;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_sslink_android_NativeCore_nativeIsCoreLoaded(
-    JNIEnv* /* env */, jobject /* thiz */) {
-    std::lock_guard<std::mutex> lock(core_mutex);
+Java_com_sslink_android_NativeCore_nativeIsCoreLoaded(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(state_mutex);
     return core_handle != nullptr ? JNI_TRUE : JNI_FALSE;
 }
