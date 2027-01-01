@@ -14,7 +14,7 @@ if [ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]; then
   exit 1
 fi
 
-work="${1:-$repo/.build/azahar-android-arm64}"
+work="${1:-${TMPDIR:-/tmp}/sslink-azahar-android-arm64}"
 mkdir -p "$work"
 source_name="azahar-unified-source-${AZAHAR_VERSION}.tar.xz"
 source_url="$AZAHAR_REPO/releases/download/${AZAHAR_VERSION}/$source_name"
