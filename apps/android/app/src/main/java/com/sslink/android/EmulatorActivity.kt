@@ -429,7 +429,7 @@ private fun EmulatorScreen(uri: Uri?, frameMetrics: AndroidFrameMetrics, onExit:
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = { exportPerformanceLog.launch("ss-link-performance.txt") },
-            enabled = performanceReport.contains("time | FPS | core ms/frame")
+            enabled = performanceReport.contains("time | core FPS | core ms/frame")
         ) {
             Text("Export Performance Log (.txt)")
         }
