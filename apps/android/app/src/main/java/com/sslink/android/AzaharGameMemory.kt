@@ -51,7 +51,7 @@ object AzaharGameMemory {
                 }
                 index += 2
             }
-            return result.sortedBy { it.base }.also { cachedRegions = it }
+            return result.sortedBy { it.base }.also { if (it.isNotEmpty()) cachedRegions = it }
         }
     }
 
