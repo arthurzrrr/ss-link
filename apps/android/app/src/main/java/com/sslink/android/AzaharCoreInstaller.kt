@@ -19,6 +19,7 @@ object AzaharCoreInstaller {
 
     fun installAndStart(context: Context, romUri: Uri): String {
         programTails = null
+        AzaharGameMemory.invalidate()
         val root = File(context.filesDir, "azahar").apply { mkdirs() }
         val coreDir = File(root, "core").apply { mkdirs() }
         val saveDir = File(root, "saves").apply { mkdirs() }
