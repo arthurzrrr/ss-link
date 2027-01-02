@@ -143,7 +143,7 @@ fun MainScreen() {
                 message.startsWith("Erro de conexão:") ||
                     message.startsWith("Conexão encerrada.") ||
                     message.startsWith("Entrada recusada:") -> connected = false
-                // Avisos de entrada/saída de outros jogadores não encerram nossa sessão.
+                // Peer join/leave notices do not end our session.
             }
         }
     }
@@ -165,7 +165,7 @@ fun MainScreen() {
                 roomCode = scannedCode
                 connection.connect(scannedCode)
             } else {
-                status = "QR Code inválido. Escaneie o código de uma sala ss-link."
+                status = "Invalid QR code. Scan an ss-link room code."
             }
         }
     }
@@ -289,7 +289,7 @@ fun MainScreen() {
                         )
 
                         Text(
-                            text = "${players.size}/2 jogadores conectados",
+                            text = "${players.size}/2 players connected",
                             color = Color(0xFFB7C1D4),
                             fontSize = 12.sp,
                             modifier = Modifier.fillMaxWidth(),
@@ -339,7 +339,7 @@ fun MainScreen() {
 
                                 Toast.makeText(
                                     context,
-                                    "Código copiado!",
+                                    "Code copied!",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -354,7 +354,7 @@ fun MainScreen() {
                         }
 
                         Text(
-                            text = "Toque no código para copiá-lo",
+                            text = "Tap the code to copy it",
                             color = Color(0xFF9298A5),
                             fontSize = 12.sp
                         )
@@ -367,7 +367,7 @@ fun MainScreen() {
 
                         Image(
                             bitmap = qrBitmap.asImageBitmap(),
-                            contentDescription = "QR Code da sala",
+                            contentDescription = "Room QR code",
                             modifier = Modifier
                                 .size(190.dp)
                                 .background(
@@ -380,14 +380,14 @@ fun MainScreen() {
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Text(
-                            text = "Compartilhe o código com seu amigo.",
+                            text = "Share the code with your friend.",
                             color = Color(0xFFADB2BE),
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
                         )
 
                         Text(
-                            text = "O QR Code contém o código da sala.",
+                            text = "The QR code contains the room code.",
                             color = Color(0xFF9298A5),
                             fontSize = 11.sp,
                             textAlign = TextAlign.Center
@@ -403,7 +403,7 @@ fun MainScreen() {
                         connected = false
                         players = emptyList()
                         roomCode = ""
-                        status = "Você saiu da sala."
+                        status = "You left the room."
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -523,7 +523,7 @@ fun MainScreen() {
                                     setDesiredBarcodeFormats(
                                         ScanOptions.QR_CODE
                                     )
-                                    setPrompt("Escaneie o QR Code da sala")
+                                    setPrompt("Scan the room QR code")
                                     setBeepEnabled(false)
                                     setOrientationLocked(false)
                                 }
@@ -643,7 +643,7 @@ private fun PlayerSlot(
                 Spacer(modifier = Modifier.height(5.dp))
 
                 Text(
-                    text = player?.name ?: "Aguardando jogador...",
+                    text = player?.name ?: "Waiting for player...",
                     color = if (player != null) Color.White
                     else Color(0xFF777E8C),
                     fontSize = 16.sp,
