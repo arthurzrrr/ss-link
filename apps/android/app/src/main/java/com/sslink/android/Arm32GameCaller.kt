@@ -42,6 +42,7 @@ internal class Arm32GameCaller(
     }
 
     val scratch: Long get() = place.block + DATA_AT + SCRATCH * WORD
+    val requiredBlockSize: Int get() = hooks.block.bytes.size
 
     /** Returns false when another guest call is pending or the target site/block is unsafe. */
     fun start(function: Long, args: List<Long>, onlyIf: Pair<Long, Long>? = null): Boolean {
