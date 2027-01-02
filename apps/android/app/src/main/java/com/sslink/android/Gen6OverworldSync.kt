@@ -28,13 +28,33 @@ internal class Gen6OverworldSync(
         onProtocolError = { onStatus(it) }
     )
     private var framesSinceSend = 0
+    private var lastReportedMap = -1
+    private var waitingReported = false
+
+    init {
+        onStatus("Waiting for the Pokémon X/Y overworld...")
+    }
 
     /** Called after each emulated frame; broadcasts at a maximum of 20 Hz. */
     fun afterFrame() {
         framesSinceSend++
         if (framesSinceSend < 3) return
         framesSinceSend = 0
-        readLocalState()?.let(transport::broadcast)
+        val local = readLocalState()
+        if (local == null) {
+            if (!waitingReported && lastReportedMap < 0) {
+                waitingReported = true
+                onStatus("Waiting for a supported Pokémon X/Y overworld state...")
+            }
+            return
+        }
+        waitingReported = false
+        val map = local.optInt("mapId", -1)
+        if (map != lastReportedMap) {
+            lastReportedMap = map
+            onStatus("Sharing overworld state • Map $map")
+        }
+        transport.broadcast(local)
     }
 
     fun remoteSnapshot(): Map<String, JSONObject> = remoteStates.toMap()
