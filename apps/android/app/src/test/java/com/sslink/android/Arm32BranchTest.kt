@@ -24,7 +24,7 @@ class Arm32BranchTest {
     @Test
     fun encodesNegativeDisplacement() {
         assertArrayEquals(
-            byteArrayOf(0xfe.toByte(), 0xff.toByte(), 0xff.toByte(), 0xea.toByte()),
+            byteArrayOf(0xfc.toByte(), 0xff.toByte(), 0xff.toByte(), 0xea.toByte()),
             Arm32Branch.branch(0x1008, 0x1000)
         )
     }
