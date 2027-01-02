@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <chrono>
 #include <mutex>
 #include <limits>
 #include <string>
@@ -77,6 +78,25 @@ std::atomic<int16_t> pointer_x{0};
 std::atomic<int16_t> pointer_y{0};
 std::atomic<bool> pointer_pressed{false};
 std::atomic<bool> video_enabled{true};
+
+// Lightweight profiling counters. These measure the frontend-visible costs;
+// deeper Dynarmic/Pica/Vulkan scopes will be added in the core patch series.
+using ProfileClock = std::chrono::steady_clock;
+std::atomic<uint64_t> run_total_ns{0};
+std::atomic<uint64_t> run_max_ns{0};
+std::atomic<uint64_t> run_count{0};
+std::atomic<uint64_t> video_total_ns{0};
+std::atomic<uint64_t> video_count{0};
+std::atomic<uint64_t> audio_total_ns{0};
+std::atomic<uint64_t> audio_count{0};
+ProfileClock::time_point profile_window_start = ProfileClock::now();
+
+void record_max(std::atomic<uint64_t>& target, uint64_t value) {
+    uint64_t previous = target.load(std::memory_order_relaxed);
+    while (previous < value &&
+           !target.compare_exchange_weak(previous, value, std::memory_order_relaxed)) {}
+}
+
 
 void log_message(retro_log_level level, const char* format, ...) {
     const char* tag = level >= RETRO_LOG_ERROR ? "E" : level >= RETRO_LOG_WARN ? "W" : "I";
@@ -164,6 +184,7 @@ bool environment_callback(unsigned command, void* data) {
 }
 
 void video_callback(const void* data, unsigned width, unsigned height, size_t pitch) {
+    const auto profile_start = ProfileClock::now();
     if (!data || width == 0 || height == 0 || pitch < width * sizeof(uint32_t)) return;
     // The 3DS core can emit 60 video callbacks per second. On slower phones,
     // converting and copying every full frame starves the audio writer. Keep
@@ -183,9 +204,14 @@ void video_callback(const void* data, unsigned width, unsigned height, size_t pi
             video_pixels[static_cast<size_t>(y) * width + x] = row[x] | 0xFF000000u;
         }
     }
+    video_total_ns.fetch_add(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            ProfileClock::now() - profile_start).count()), std::memory_order_relaxed);
+    video_count.fetch_add(1, std::memory_order_relaxed);
 }
 
 size_t audio_callback(const int16_t* data, size_t frames) {
+    const auto profile_start = ProfileClock::now();
     if (!data || frames == 0) return frames;
     std::lock_guard<std::mutex> lock(audio_mutex);
     size_t samples = frames * 2;
@@ -216,6 +242,10 @@ size_t audio_callback(const int16_t* data, size_t frames) {
                     second_count * sizeof(int16_t));
     }
     audio_size += samples;
+    audio_total_ns.fetch_add(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            ProfileClock::now() - profile_start).count()), std::memory_order_relaxed);
+    audio_count.fetch_add(1, std::memory_order_relaxed);
     return frames;
 }
 
@@ -367,7 +397,37 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
 extern "C" JNIEXPORT void JNICALL
 Java_com_sslink_android_NativeCore_nativeRunFrame(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(core_mutex);
-    if (game_loaded && core_run) core_run();
+    if (!game_loaded || !core_run) return;
+
+    const auto start = ProfileClock::now();
+    core_run();
+    const uint64_t elapsed = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            ProfileClock::now() - start).count());
+    run_total_ns.fetch_add(elapsed, std::memory_order_relaxed);
+    record_max(run_max_ns, elapsed);
+    run_count.fetch_add(1, std::memory_order_relaxed);
+
+    const auto now = ProfileClock::now();
+    if (now - profile_window_start >= std::chrono::seconds(5)) {
+        const uint64_t runs = run_count.exchange(0, std::memory_order_relaxed);
+        const uint64_t run_ns = run_total_ns.exchange(0, std::memory_order_relaxed);
+        const uint64_t run_max = run_max_ns.exchange(0, std::memory_order_relaxed);
+        const uint64_t videos = video_count.exchange(0, std::memory_order_relaxed);
+        const uint64_t video_ns = video_total_ns.exchange(0, std::memory_order_relaxed);
+        const uint64_t audios = audio_count.exchange(0, std::memory_order_relaxed);
+        const uint64_t audio_ns = audio_total_ns.exchange(0, std::memory_order_relaxed);
+        const double run_avg_ms = runs ? (static_cast<double>(run_ns) / runs / 1.0e6) : 0.0;
+        const double run_max_ms = static_cast<double>(run_max) / 1.0e6;
+        const double video_avg_ms = videos ? (static_cast<double>(video_ns) / videos / 1.0e6) : 0.0;
+        const double audio_avg_ms = audios ? (static_cast<double>(audio_ns) / audios / 1.0e6) : 0.0;
+        __android_log_print(ANDROID_LOG_INFO, "ss-link/Perf",
+            "5s profile: frames=%llu run_avg=%.2fms run_max=%.2fms video_callbacks=%llu video_copy_avg=%.2fms audio_callbacks=%llu audio_cb_avg=%.3fms",
+            static_cast<unsigned long long>(runs), run_avg_ms, run_max_ms,
+            static_cast<unsigned long long>(videos), video_avg_ms,
+            static_cast<unsigned long long>(audios), audio_avg_ms);
+        profile_window_start = now;
+    }
 }
 
 extern "C" JNIEXPORT jintArray JNICALL
