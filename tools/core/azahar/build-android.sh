@@ -32,6 +32,7 @@ tar -xf "$work/$source_name" -C "$work/source" --strip-components=1 \
   exit 1
 }
 
+# Patches are applied in lexical order; 08 uses a non-blocking Vulkan readback fence.
 for patch in "$here/patches/"*.patch; do
   echo "== Applying $(basename "$patch")"
   tr -d '\r' < "$patch" | patch -d "$work/source" -p1 --binary --fuzz=0
