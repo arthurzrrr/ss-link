@@ -148,6 +148,10 @@ fun MainScreen() {
         }
     }
 
+    SideEffect {
+        RoomSession.current = connection
+    }
+
     // Leitor de QR Code
     val scanLauncher = rememberLauncherForActivityResult(
         contract = ScanContract()
