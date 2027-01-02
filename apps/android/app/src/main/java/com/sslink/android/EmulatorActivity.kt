@@ -87,7 +87,7 @@ class EmulatorActivity : ComponentActivity() {
 // Rebuild after the optimized Azahar ARM64 core artifact is available.
 private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var status by remember { mutableStateOf("Preparando Azahar...") }
+    var status by remember { mutableStateOf("Preparing Azahar...") }
     var frame by remember { mutableStateOf<Bitmap?>(null) }
     var frameRevision by remember { mutableIntStateOf(0) }
     var running by remember { mutableStateOf(false) }
@@ -299,7 +299,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("ss-link • Azahar", color = Color.White, fontSize = 18.sp)
-            Button(onClick = onExit) { Text("Sair") }
+            Button(onClick = onExit) { Text("Exit") }
         }
 
         Text(status, color = Color(0xFFB8C0CE), fontSize = 12.sp)
