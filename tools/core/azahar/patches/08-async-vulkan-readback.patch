@@ -9,7 +9,7 @@ diff --git a/src/citra_libretro/libretro_vk.cpp b/src/citra_libretro/libretro_vk
 +    u32 pending_width{};
 +    u32 pending_height{};
      VulkanFrame frame;
-+    bool seen = true;
+     bool seen = true;
  };
 @@ -384,6 +388,29 @@ void ReadVulkanFrame(vk::Image image, u32 width, u32 height) {
          own.fence = device.createFence({});
@@ -52,10 +52,7 @@ diff --git a/src/citra_libretro/libretro_vk.cpp b/src/citra_libretro/libretro_vk
      {
          std::scoped_lock lock{own.queue_mutex};
          vk::Queue{own.intf.queue}.submit(
-@@ -452,16 +476,7 @@ void ReadVulkanFrame(vk::Image image, u32 width, u32 height) {
-             },
-             own.fence);
-     }
+@@ -452,12 +476,3 @@ void ReadVulkanFrame(vk::Image image, u32 width, u32 height) {
 -    if (device.waitForFences(own.fence, true, UINT64_MAX) != vk::Result::eSuccess) {
 -        LOG_ERROR(Render_Vulkan, "Could not wait for the frame");
 -    }
@@ -71,4 +68,3 @@ diff --git a/src/citra_libretro/libretro_vk.cpp b/src/citra_libretro/libretro_vk
 +    own.pending_width = width;
 +    own.pending_height = height;
 +    own.readback_pending = true;
- }
