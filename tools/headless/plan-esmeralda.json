@@ -1,6 +1,0 @@
-[
-  { "until": "mem:[0x03005D8C]+4:2=1928", "press": "A,START", "after": 14, "max": 30000 },
-  { "shot": "camion" },
-  { "until": "mem:[0x03005D8C]+4:2=0009", "press": "RIGHT", "max": 6000 },
-  { "shot": "villa-raiz" }
-]

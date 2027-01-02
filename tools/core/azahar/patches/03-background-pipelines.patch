@@ -13,7 +13,9 @@ index 5cf8c83..9909343 100644
        pipeline_layout{layout_}, pipeline_cache{pipeline_cache_}, info{info_}, stages{stages_} {}
  
  GraphicsPipeline::~GraphicsPipeline() = default;
-@@ -100,8 +100,9 @@ bool GraphicsPipeline::TryBuild(bool wait_built) {
+@@ -100,8 +100,10 @@
+-bool GraphicsPipeline::TryBuild(bool wait_built) {
++bool GraphicsPipeline::TryBuild(bool wait_built, bool background) {
          return true;
      }
  
@@ -21,7 +23,9 @@ index 5cf8c83..9909343 100644
 -    worker->QueueWork([this] { Build(); });
 +    // Fallback to (a)synchronous compilation. ss-link: what the game is going to wait for does not
 +    // queue behind the background work
-+    (wait_built ? urgent : worker)->QueueWork([this] { Build(); });
++    // Runtime misses are urgent even when the draw falls back to the CPU for this frame.
++    // Only disk-cache warmup is allowed to queue behind low-priority background work.
++    ((wait_built || !background) ? urgent : worker)->QueueWork([this] { Build(); });
      is_pending = true;
      return wait_built;
  }
@@ -128,7 +132,7 @@ index db0b1eb..f21eeff 100644
      }
  
      if (known_graphic_pipelines.emplace(hash).second) {
-@@ -1464,7 +1465,8 @@ bool ShaderDiskCache::InitPLCache(const std::atomic_bool& stop_loading,
+@@ -1464,7 +1465,9 @@ bool ShaderDiskCache::InitPLCache(const std::atomic_bool& stop_loading,
              auto [it_pl, _] = graphics_pipelines.try_emplace(pl_hash_opt);
              it_pl.value() = std::make_unique<GraphicsPipeline>(
                  parent.instance, parent.renderpass_cache, info, *parent.driver_pipeline_cache,
@@ -137,4 +141,6 @@ index db0b1eb..f21eeff 100644
 +                &parent.urgent_workers);
  
              // The cached shaders are compiled above, so a pipeline that is not built yet was queued
-             if (!it_pl.value()->TryBuild(false)) {
+-            if (!it_pl.value()->TryBuild(false)) {
++            // ss-link: disk-cache warmup stays on the low-priority pipeline worker.
++            if (!it_pl.value()->TryBuild(false, true)) {

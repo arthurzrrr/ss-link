@@ -1,9 +1,0 @@
-packages:
-  - apps/*
-  - packages/core
-  - packages/systems/*
-  - packages/families/*
-  - packages/engines/*
-  - packages/features/*
-  - packages/adapters/*
-  - tools

@@ -1,6 +1,0 @@
-diff --git a/src/common/error.cpp b/src/common/error.cpp
---- a/src/common/error.cpp
-+++ b/src/common/error.cpp
-@@ -35,1 +35,1 @@
--    (defined(ANDROID) && !defined(HAVE_LIBRETRO))
-+    defined(ANDROID)
