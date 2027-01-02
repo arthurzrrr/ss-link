@@ -38,7 +38,7 @@ internal class Gen6OverworldSync(
         onStatus("Waiting for the Pokémon X/Y overworld...")
     }
 
-    /** Called after each emulated frame; broadcasts at a maximum of 20 Hz. */
+    /** Called after each emulated frame; samples and broadcasts at a maximum of 10 Hz. */
     fun afterFrame() {
         framesSinceSend++
         if (framesSinceSend < 6) return
