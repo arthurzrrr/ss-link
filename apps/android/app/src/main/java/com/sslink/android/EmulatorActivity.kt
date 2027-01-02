@@ -139,6 +139,11 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     }
                 }
             }
+            val overworldSync = RoomSession.current?.let { room ->
+                Gen6OverworldSync(room) { message ->
+                    gameStatus = "Multiplayer: $message"
+                }
+            }
             var frameCounter = 0
             var metricsStartedAt = System.nanoTime()
             var coreTimeNanos = 0L
@@ -179,6 +184,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         val clockUpdated = NativeCore.nativeSetGameClock(AzaharGameClock.millisecondsSince2000())
                         val coreStartedAt = System.nanoTime()
                         NativeCore.nativeRunFrame()
+                        overworldSync?.afterFrame()
                         val coreElapsed = System.nanoTime() - coreStartedAt
                         val videoStartedAt = System.nanoTime()
                         val probe = if (frameCounter % 120 == 0) AzaharGameProbe.inspect() else null
