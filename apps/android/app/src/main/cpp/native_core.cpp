@@ -188,11 +188,10 @@ void video_callback(const void* data, unsigned width, unsigned height, size_t pi
     const auto profile_start = ProfileClock::now();
     video_source_callbacks.fetch_add(1, std::memory_order_relaxed);
     if (!data || width == 0 || height == 0 || pitch < width * sizeof(uint32_t)) return;
-    // The 3DS core can emit 60 video callbacks per second. On slower phones,
-    // converting and copying every full frame starves the audio writer. Keep
-    // the core running at its native rate but publish every second frame.
-    if ((video_callback_counter.fetch_add(1, std::memory_order_relaxed) & 1u) != 0u)
-        return;
+    // Publish every source frame. Profiling on the Galaxy A14 5G shows
+    // that the frontend copy is well below 1 ms, so dropping half the frames
+    // only reduces visual smoothness without meaningfully relieving the core.
+    video_callback_counter.fetch_add(1, std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(video_mutex);
     video_width = width;
     video_height = height;
