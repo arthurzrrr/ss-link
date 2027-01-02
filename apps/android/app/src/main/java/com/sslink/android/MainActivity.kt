@@ -15,6 +15,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -122,10 +130,10 @@ fun MainScreen() {
         }
     }
 
-    val backgroundColor = Color(0xFF111318)
-    val cardColor = Color(0xFF20232B)
-    val accentColor = Color(0xFF3978E8)
-    val greenColor = Color(0xFF42D982)
+    val backgroundColor = Color(0xFF090D18)
+    val cardColor = Color(0xB31A2030)
+    val accentColor = Color(0xFFEAF1FF)
+    val greenColor = Color(0xFF9CE8C0)
 
     val connection = remember {
         RoomConnection { message ->
@@ -173,33 +181,35 @@ fun MainScreen() {
     }
 
     Scaffold(
-        containerColor = backgroundColor,
+        containerColor = Color.Transparent,
         modifier = Modifier.fillMaxSize()
     ) { innerPadding ->
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedMeshBackground()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
 
             Text(
                 text = "ss-link",
-                fontSize = 38.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-1).sp,
                 color = Color.White
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "CONNECT. PLAY TOGETHER.",
-                fontSize = 12.sp,
-                letterSpacing = 2.sp,
-                color = Color(0xFF9298A5)
+                text = "TWO SAVES. ONE SHARED WORLD.",
+                fontSize = 10.sp,
+                letterSpacing = 2.1.sp,
+                color = Color(0xFFB7C1D4)
             )
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -207,9 +217,11 @@ fun MainScreen() {
             OutlinedButton(
                 onClick = { romPicker.launch(arrayOf("*/*")) },
                 modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66FFFFFF)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
             ) {
-                Text("Abrir ROM do Nintendo 3DS")
+                Text("Abrir jogo", fontWeight = FontWeight.Medium)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -278,7 +290,7 @@ fun MainScreen() {
 
                         Text(
                             text = "${players.size}/2 jogadores conectados",
-                            color = Color(0xFF9298A5),
+                            color = Color(0xFFB7C1D4),
                             fontSize = 12.sp,
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.End
@@ -304,7 +316,7 @@ fun MainScreen() {
 
                         Text(
                             text = "ROOM CODE",
-                            color = Color(0xFFADB2BE),
+                            color = Color(0xFFD0D8E6),
                             fontSize = 12.sp,
                             letterSpacing = 2.sp
                         )
@@ -442,7 +454,8 @@ fun MainScreen() {
                                 .height(52.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = accentColor
+                                containerColor = Color(0xDDEAF1FF),
+                                contentColor = Color(0xFF111827)
                             )
                         ) {
                             Text(
@@ -490,7 +503,9 @@ fun MainScreen() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(16.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x88FFFFFF)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                         ) {
                             Text(
                                 text = "Join Room",
@@ -517,7 +532,9 @@ fun MainScreen() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(16.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x88FFFFFF)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                         ) {
                             Text(
                                 text = "Scan QR Code",
@@ -544,7 +561,48 @@ fun MainScreen() {
                 fontSize = 11.sp,
                 color = Color(0xFF656B78)
             )
+            }
         }
+    }
+}
+
+@Composable
+private fun AnimatedMeshBackground() {
+    val transition = rememberInfiniteTransition(label = "mesh-gradient")
+    val driftA = transition.animateFloat(
+        initialValue = 0.08f,
+        targetValue = 0.82f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(18000, easing = FastOutSlowInEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "mesh-drift-a"
+    )
+    val driftB = transition.animateFloat(
+        initialValue = 0.86f,
+        targetValue = 0.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(23000, easing = FastOutSlowInEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "mesh-drift-b"
+    )
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        drawRect(brush = Brush.radialGradient(
+            colors = listOf(Color(0x663F67B8), Color.Transparent),
+            center = Offset(size.width * driftA.value, size.height * 0.22f),
+            radius = size.maxDimension * 0.82f
+        ))
+        drawRect(brush = Brush.radialGradient(
+            colors = listOf(Color(0x554A9B9A), Color.Transparent),
+            center = Offset(size.width * driftB.value, size.height * 0.78f),
+            radius = size.maxDimension * 0.76f
+        ))
+        drawRect(brush = Brush.radialGradient(
+            colors = listOf(Color(0x443D4C88), Color.Transparent),
+            center = Offset(size.width * 0.52f, size.height * 0.48f),
+            radius = size.maxDimension * 0.9f
+        ))
     }
 }
 
