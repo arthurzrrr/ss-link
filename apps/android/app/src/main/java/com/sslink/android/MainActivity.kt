@@ -588,6 +588,7 @@ private fun AnimatedMeshBackground() {
         label = "mesh-drift-b"
     )
     Canvas(modifier = Modifier.fillMaxSize()) {
+        drawRect(color = Color(0xFF090D18))
         drawRect(brush = Brush.radialGradient(
             colors = listOf(Color(0x663F67B8), Color.Transparent),
             center = Offset(size.width * driftA.value, size.height * 0.22f),
