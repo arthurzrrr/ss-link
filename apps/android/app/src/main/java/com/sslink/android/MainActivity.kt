@@ -277,7 +277,7 @@ fun MainScreen() {
                         PlayerSlot(
                             title = "PLAYER 1",
                             player = orderedPlayers.getOrNull(0),
-                            cardColor = Color(0xFF292E3A),
+                            cardColor = Color(0x8CFFFFFF),
                             greenColor = greenColor
                         )
 
@@ -408,7 +408,9 @@ fun MainScreen() {
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(16.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x88FFFFFF)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                 ) {
                     Text("Leave Room")
                 }
