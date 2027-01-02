@@ -139,10 +139,10 @@ fun MainScreen() {
         RoomConnection { message ->
             status = message
             when {
-                message.startsWith("Conectado à sala!") -> connected = true
-                message.startsWith("Erro de conexão:") ||
-                    message.startsWith("Conexão encerrada.") ||
-                    message.startsWith("Entrada recusada:") -> connected = false
+                message.startsWith("Connected to room!") -> connected = true
+                message.startsWith("Connection error:") ||
+                    message.startsWith("Connection closed.") ||
+                    message.startsWith("Join refused:") -> connected = false
                 // Peer join/leave notices do not end our session.
             }
         }
