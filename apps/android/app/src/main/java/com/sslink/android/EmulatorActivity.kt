@@ -9,6 +9,10 @@ import android.os.Bundle
 import android.os.Build
 import android.os.PerformanceHintManager
 import android.os.Process
+import android.view.FrameMetrics
+import android.view.Window
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,9 +55,21 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import java.util.concurrent.Executors
 
 class EmulatorActivity : ComponentActivity() {
+    private val frameMetrics = AndroidFrameMetrics()
+    private var frameMetricsListener: Window.OnFrameMetricsAvailableListener? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hideSystemBars()
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, droppedReports ->
+            frameMetrics.record(
+                metrics.getMetric(FrameMetrics.TOTAL_DURATION),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) metrics.getMetric(FrameMetrics.GPU_DURATION) else 0L,
+                droppedReports
+            )
+        }
+        frameMetricsListener = listener
+        window.addOnFrameMetricsAvailableListener(listener, Handler(Looper.getMainLooper()))
         val uri = intent.getStringExtra(EXTRA_ROM_URI)?.let(Uri::parse)
         setContent {
             MaterialTheme {
@@ -87,6 +103,8 @@ class EmulatorActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        frameMetricsListener?.let { window.removeOnFrameMetricsAvailableListener(it) }
+        frameMetricsListener = null
         NativeCore.nativeStopGame()
         AzaharGameMemory.invalidate()
         super.onDestroy()
