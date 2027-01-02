@@ -11,6 +11,9 @@ import android.os.PerformanceHintManager
 import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -107,6 +110,23 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
     var memoryRegionCount by remember { mutableIntStateOf(-1) }
     var gameStatus by remember { mutableStateOf("Waiting for Pokémon X/Y memory...") }
     var performanceStatus by remember { mutableStateOf("Starting performance measurements...") }
+    var performanceReport by remember { mutableStateOf("ss-link performance report\nNo gameplay session recorded yet.\n") }
+    val exportPerformanceLog = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { destination ->
+        if (destination != null) {
+            val saved = runCatching {
+                context.contentResolver.openOutputStream(destination)?.bufferedWriter(Charsets.UTF_8)?.use {
+                    it.write(performanceReport)
+                } ?: error("Could not open the selected file.")
+            }
+            Toast.makeText(
+                context,
+                if (saved.isSuccess) "Performance log exported." else "Could not export performance log.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     LaunchedEffect(uri) {
         if (uri == null) {
@@ -121,6 +141,19 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
         running = result.startsWith("Game loaded")
 
         if (running) {
+            val sessionStartedAt = System.nanoTime()
+            performanceReport = buildString {
+                appendLine("ss-link performance report")
+                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                appendLine("Started: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}")
+                appendLine("Target FPS: ${NativeCore.nativeGetFps()}")
+                appendLine("Audio sample rate: ${NativeCore.nativeGetSampleRate()} Hz")
+                appendLine("ROM: ${uri.lastPathSegment ?: "selected game"}")
+                appendLine()
+                appendLine("Samples are recorded approximately every 2 seconds.")
+                appendLine("time | FPS | core ms/frame | video ms/frame | audio samples/frame | playback speed | audio underruns")
+            }
             val fps = NativeCore.nativeGetFps().coerceIn(10.0, 240.0)
             val frameDurationNanos = (1_000_000_000.0 / fps).toLong()
             val audio = createAudioTrack(NativeCore.nativeGetSampleRate())
@@ -277,6 +310,17 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         val measuredFps = 120.0 * 1_000_000_000.0 / elapsed
                         val underruns = audio.underrunCount
                         val underrunDelta = (underruns - lastUnderrunCount).coerceAtLeast(0)
+                        performanceReport += String.format(
+                            java.util.Locale.US,
+                            "%.1fs | %.1f | %.2f | %.2f | %.0f | %.2fx | +%d\\n",
+                            (now - sessionStartedAt) / 1_000_000_000.0,
+                            measuredFps,
+                            coreTimeNanos / 120_000_000.0,
+                            videoTimeNanos / 120_000_000.0,
+                            audioSampleTotal / 120.0,
+                            audioSpeed,
+                            underrunDelta
+                        )
                         performanceStatus = String.format(
                             java.util.Locale.US,
                             "FPS %.1f • core %.1f ms • video %.1f ms • audio %.0f samples/frame • x%.2f • underruns +%d",
@@ -336,6 +380,13 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
         )
         Text(gameStatus, color = Color(0xFFB8C0CE), fontSize = 11.sp)
         Text(performanceStatus, color = Color(0xFF8FBAA2), fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = { exportPerformanceLog.launch("ss-link-performance.txt") },
+            enabled = performanceReport.contains("time | FPS | core ms/frame")
+        ) {
+            Text("Export Performance Log (.txt)")
+        }
         Spacer(Modifier.height(10.dp))
 
         Box(
