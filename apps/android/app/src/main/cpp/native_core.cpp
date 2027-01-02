@@ -251,7 +251,7 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
     JNIEnv* env, jobject, jstring core_path, jstring game_path,
     jstring save_path, jstring system_path) {
     if (!core_path || !game_path || !save_path || !system_path)
-        return make_string(env, "Caminho do núcleo, jogo ou diretório está vazio.");
+        return make_string(env, "Core, game, or directory path is empty.");
 
     const char* core_chars = env->GetStringUTFChars(core_path, nullptr);
     const char* game_chars = env->GetStringUTFChars(game_path, nullptr);
@@ -262,7 +262,7 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
         if (game_chars) env->ReleaseStringUTFChars(game_path, game_chars);
         if (save_chars) env->ReleaseStringUTFChars(save_path, save_chars);
         if (system_chars) env->ReleaseStringUTFChars(system_path, system_chars);
-        return make_string(env, "Não foi possível ler os caminhos.");
+        return make_string(env, "Could not read the provided paths.");
     }
     const std::string core_file(core_chars), game_file(game_chars);
     save_directory = save_chars;
@@ -279,7 +279,7 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
     core_handle = dlopen(core_file.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!core_handle) {
         const char* error = dlerror();
-        return make_string(env, error ? error : "Falha ao abrir o núcleo Azahar.");
+        return make_string(env, error ? error : "Failed to open the Azahar core.");
     }
 
     ApiVersion api_version = nullptr;
@@ -305,7 +305,7 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
 
     if (!symbols_ok || api_version() != RETRO_API_VERSION) {
         close_core_locked();
-        return make_string(env, "O núcleo não oferece uma API libretro v1 completa.");
+        return make_string(env, "The core does not provide a complete libretro v1 API.");
     }
 
     core_set_environment(environment_callback);
@@ -320,7 +320,7 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
     info.path = game_file.c_str();
     if (!core_load_game(&info)) {
         close_core_locked();
-        return make_string(env, "Azahar recusou a ROM. Verifique se ela está descriptografada e é compatível.");
+        return make_string(env, "Azahar rejected the ROM. Make sure it is decrypted and compatible.");
     }
     game_loaded = true;
     retro_system_av_info av_info{};
@@ -329,7 +329,7 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
         core_fps = av_info.timing.fps;
     if (av_info.timing.sample_rate > 8000.0 && av_info.timing.sample_rate < 192000.0)
         core_sample_rate = av_info.timing.sample_rate;
-    return make_string(env, "Jogo carregado pelo núcleo Azahar. Frontend libretro ativo.");
+    return make_string(env, "Game loaded by the Azahar core. Libretro frontend is active.");
 }
 
 extern "C" JNIEXPORT void JNICALL
