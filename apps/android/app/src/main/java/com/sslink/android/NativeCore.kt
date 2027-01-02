@@ -17,6 +17,7 @@ object NativeCore {
     ): String
 
     external fun nativeRunFrame()
+    external fun nativeSetVideoEnabled(enabled: Boolean)
     external fun nativeSetGameClock(millisecondsSince2000: Long): Boolean
     external fun nativeGetFps(): Double
     external fun nativeGetSampleRate(): Int
