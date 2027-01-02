@@ -1,0 +1,73 @@
+diff --git a/src/citra_libretro/libretro_vk.cpp b/src/citra_libretro/libretro_vk.cpp
+--- a/src/citra_libretro/libretro_vk.cpp
++++ b/src/citra_libretro/libretro_vk.cpp
+@@ -324,6 +324,9 @@ struct OwnVulkan {
+     vk::DeviceMemory memory;
+     const u32* mapped{};
+     vk::DeviceSize size{};
++    bool readback_pending{};
++    u32 pending_width{};
++    u32 pending_height{};
+     VulkanFrame frame;
+ };
+@@ -384,6 +387,25 @@ void ReadVulkanFrame(vk::Image image, u32 width, u32 height) {
+         own.fence = device.createFence({});
+     }
+ 
++    // Do not stall the emulation thread waiting for this frame's GPU readback.
++    // Consume the previous transfer only when its fence is already signaled.
++    if (own.readback_pending) {
++        if (device.getFenceStatus(own.fence) != vk::Result::eSuccess) {
++            return;
++        }
++
++        auto& completed = own.frame;
++        completed.width = own.pending_width;
++        completed.height = own.pending_height;
++        completed.pixels.resize(static_cast<std::size_t>(completed.width) * completed.height);
++        std::transform(own.mapped, own.mapped + completed.pixels.size(), completed.pixels.begin(),
++                       [](u32 c) {
++                           return (c & 0xFF00FF00) | (c & 0xFF) << 16 | (c >> 16 & 0xFF);
++                       });
++        own.readback_pending = false;
++    } else if (own.frame.pixels.empty()) {
++        // Keep the frontend callback valid while the first asynchronous readback is in flight.
++        own.frame.width = width;
++        own.frame.height = height;
++        own.frame.pixels.assign(static_cast<std::size_t>(width) * height, 0);
++    }
++
+     const vk::DeviceSize size = vk::DeviceSize{width} * height * 4;
+     if (own.size < size) {
+         device.destroyBuffer(own.buffer);
+@@ -426,23 +448,20 @@ void ReadVulkanFrame(vk::Image image, u32 width, u32 height) {
+     own.cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                                vk::PipelineStageFlagBits::eHost, {}, {}, to_host, {});
+     own.cmdbuf.end();
++
++    // The previous submission has completed (or this is the first submission), so
++    // the single staging slot and command buffer are safe to reuse.
++    device.resetFences(own.fence);
+     {
+         std::scoped_lock lock{own.queue_mutex};
+         vk::Queue{own.intf.queue}.submit(
+@@ -452,15 +471,10 @@ void ReadVulkanFrame(vk::Image image, u32 width, u32 height) {
+             },
+             own.fence);
+     }
+-    if (device.waitForFences(own.fence, true, UINT64_MAX) != vk::Result::eSuccess) {
+-        LOG_ERROR(Render_Vulkan, "Could not wait for the frame");
+-    }
+-    device.resetFences(own.fence);
+-
+-    auto& frame = own.frame;
+-    frame.width = width;
+-    frame.height = height;
+-    frame.pixels.resize(static_cast<std::size_t>(width) * height);
+-    std::transform(own.mapped, own.mapped + frame.pixels.size(), frame.pixels.begin(), [](u32 c) {
+-        return (c & 0xFF00FF00) | (c & 0xFF) << 16 | (c >> 16 & 0xFF); // RGBA to BGRA
+-    });
++    own.pending_width = width;
++    own.pending_height = height;
++    own.readback_pending = true;
+ }
