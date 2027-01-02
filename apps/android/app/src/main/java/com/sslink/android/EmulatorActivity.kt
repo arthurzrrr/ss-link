@@ -1,12 +1,10 @@
 package com.sslink.android
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.net.Uri
-import android.util.Base64
 import android.os.Bundle
 import android.os.Build
 import android.os.PerformanceHintManager
@@ -379,52 +377,76 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
 
 @Composable
 private fun OshanotterOverlay(onButtonChange: (Int, Boolean) -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var overlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
-
-    LaunchedEffect(context) {
-        overlayBitmap = withContext(Dispatchers.IO) {
-            val encoded = context.assets.open("overlays/oshanotter_nds_gray.png.b64")
-                .bufferedReader().use { it.readText() }
-            val bytes = Base64.decode(encoded, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        }
-    }
-
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        overlayBitmap?.let { bitmap ->
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = "Controles táteis Oshanotter",
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        // Minimal floating controls: the original gray bitmap is no longer drawn.
+        // Touch hitboxes remain independent and preserve the diagonal combinations.
+        OverlayVisualButton(0.116f, 0.875f, 0.085f, 0.055f, "◀")
+        OverlayVisualButton(0.314f, 0.875f, 0.085f, 0.055f, "▶")
+        OverlayVisualButton(0.21481f, 0.827f, 0.085f, 0.055f, "▲")
+        OverlayVisualButton(0.21481f, 0.923f, 0.085f, 0.055f, "▼")
 
-        // Normalized positions from Oshanotter's nds_gray.cfg.
-        // The four diagonal touch zones are invisible; only the cross artwork is shown.
+        OverlayVisualButton(0.890f, 0.873f, 0.072f, 0.072f, "A", round = true)
+        OverlayVisualButton(0.777f, 0.93667f, 0.072f, 0.072f, "B", round = true)
+        OverlayVisualButton(0.777f, 0.81167f, 0.072f, 0.072f, "X", round = true)
+        OverlayVisualButton(0.669f, 0.873f, 0.072f, 0.072f, "Y", round = true)
+
+        OverlayVisualButton(0.076f, 0.758f, 0.105f, 0.048f, "L")
+        OverlayVisualButton(0.9232f, 0.758f, 0.105f, 0.048f, "R")
+        OverlayVisualButton(0.414f, 0.9505f, 0.080f, 0.040f, "SEL")
+        OverlayVisualButton(0.591f, 0.9505f, 0.080f, 0.040f, "START")
+
+        // D-pad and diagonal hit zones.
         TouchZone(0.116f, 0.875f, 0.178f, 0.070f, 1 shl 6, onButtonChange)
         TouchZone(0.314f, 0.875f, 0.178f, 0.070f, 1 shl 7, onButtonChange)
         TouchZone(0.21481f, 0.827f, 0.144f, 0.088f, 1 shl 4, onButtonChange)
         TouchZone(0.21481f, 0.923f, 0.144f, 0.088f, 1 shl 5, onButtonChange)
-
-        // Invisible diagonal hit areas between the visible cardinal directions.
         TouchZone(0.110f, 0.824f, 0.090f, 0.052f, (1 shl 4) or (1 shl 6), onButtonChange)
         TouchZone(0.319f, 0.824f, 0.090f, 0.052f, (1 shl 4) or (1 shl 7), onButtonChange)
         TouchZone(0.110f, 0.924f, 0.090f, 0.052f, (1 shl 5) or (1 shl 6), onButtonChange)
         TouchZone(0.319f, 0.924f, 0.090f, 0.052f, (1 shl 5) or (1 shl 7), onButtonChange)
 
-        // A/B/X/Y buttons.
+        // Face buttons and shoulder/menu controls.
         TouchZone(0.890f, 0.873f, 0.146f, 0.072f, 1 shl 8, onButtonChange)
         TouchZone(0.777f, 0.93667f, 0.146f, 0.072f, 1 shl 0, onButtonChange)
         TouchZone(0.777f, 0.81167f, 0.146f, 0.072f, 1 shl 9, onButtonChange)
         TouchZone(0.669f, 0.873f, 0.146f, 0.072f, 1 shl 1, onButtonChange)
-
-        // L/R, Select and Start.
         TouchZone(0.076f, 0.758f, 0.184f, 0.070f, 1 shl 10, onButtonChange)
         TouchZone(0.9232f, 0.758f, 0.184f, 0.070f, 1 shl 11, onButtonChange)
         TouchZone(0.414f, 0.9505f, 0.112f, 0.054f, 1 shl 2, onButtonChange)
         TouchZone(0.591f, 0.9505f, 0.112f, 0.054f, 1 shl 3, onButtonChange)
+    }
+}
+
+@Composable
+private fun BoxWithConstraintsScope.OverlayVisualButton(
+    x: Float,
+    y: Float,
+    widthFraction: Float,
+    heightFraction: Float,
+    label: String,
+    round: Boolean = false
+) {
+    val buttonWidth = maxWidth * widthFraction
+    val buttonHeight = maxHeight * heightFraction
+    val shape = if (round) CircleShape else RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .offset(
+                x = maxWidth * x - buttonWidth / 2,
+                y = maxHeight * y - buttonHeight / 2
+            )
+            .size(buttonWidth, buttonHeight)
+            .clip(shape)
+            .background(Color(0x553D4C63))
+            .border(1.dp, Color(0x99FFFFFF), shape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = if (label.length > 1) 9.sp else 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
