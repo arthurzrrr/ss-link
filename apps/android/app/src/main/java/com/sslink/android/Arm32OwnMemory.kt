@@ -46,7 +46,7 @@ internal class Arm32OwnMemory(
                 caller.scratch,
                 MEMORY_AT,
                 0L,
-                MEMORY_SIZE,
+                MEMORY_SIZE.toLong(),
                 COMMIT,
                 READ_WRITE
             )
