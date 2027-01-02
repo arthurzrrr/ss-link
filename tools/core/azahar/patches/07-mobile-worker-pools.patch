@@ -9,7 +9,7 @@ index 7089f89..9f9f9f 100644
 +      // ss-link: keep Vulkan compilation pools bounded on mobile CPUs. There are
 +      // separate shader, pipeline and urgent pools; oversubscribing them causes
 +      // scene-transition contention on 6-8 core phones.
-+      num_worker_threads{std::clamp(std::thread::hardware_concurrency() / 4, 1U, 2U)},
++      num_worker_threads{std::clamp(std::thread::hardware_concurrency() / 6, 1U, 2U)},
        pipeline_workers{num_worker_threads, "Pipeline workers"},
        shader_workers{num_worker_threads, "Shader workers"},
        urgent_workers{num_worker_threads, "Urgent workers"},
