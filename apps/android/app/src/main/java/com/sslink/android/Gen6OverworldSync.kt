@@ -41,7 +41,7 @@ internal class Gen6OverworldSync(
     /** Called after each emulated frame; broadcasts at a maximum of 20 Hz. */
     fun afterFrame() {
         framesSinceSend++
-        if (framesSinceSend < 3) return
+        if (framesSinceSend < 6) return
         framesSinceSend = 0
         val local = readLocalState()
         if (local == null) {
@@ -76,9 +76,7 @@ internal class Gen6OverworldSync(
             return NativeCore.nativeReadGameMemory(address, length).takeIf { it.size == length }
         }
         fun u32(address: Long): Long? {
-            val b = read(address, 4) ?: return null
-            return (b[0].toLong() and 0xff) or ((b[1].toLong() and 0xff) shl 8) or
-                ((b[2].toLong() and 0xff) shl 16) or ((b[3].toLong() and 0xff) shl 24)
+            return NativeCore.nativeReadGameMemoryU32(address).takeIf { it >= 0L }
         }
         fun u16(address: Long): Int? {
             val b = read(address, 2) ?: return null
