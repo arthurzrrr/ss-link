@@ -614,12 +614,7 @@ private object AzaharGameProbe {
         fun readU32(address: Long): Long? {
             if (address < 0 || address > UINT32_MAX - 3) return null
             if (regions.none { it.contains(address, 4) }) return null
-            val bytes = NativeCore.nativeReadGameMemory(address, 4)
-            if (bytes.size != 4) return null
-            return (bytes[0].toLong() and 0xFF) or
-                ((bytes[1].toLong() and 0xFF) shl 8) or
-                ((bytes[2].toLong() and 0xFF) shl 16) or
-                ((bytes[3].toLong() and 0xFF) shl 24)
+            return NativeCore.nativeReadGameMemoryU32(address).takeIf { it >= 0L }
         }
 
         val holder = readU32(GAME_POINTER)
