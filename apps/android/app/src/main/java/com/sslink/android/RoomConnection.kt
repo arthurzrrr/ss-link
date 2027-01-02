@@ -75,12 +75,12 @@ class RoomConnection(
         val normalizedCode = code.trim().uppercase()
 
         if (normalizedCode.length != 6) {
-            updateStatus("Código da sala inválido.")
+            updateStatus("Invalid room code.")
             return
         }
 
 
-        updateStatus("Conectando à sala...")
+        updateStatus("Connecting to room...")
 
         val request = Request.Builder()
             .url("$SERVER_URL/rooms/$normalizedCode?v=1")
@@ -101,7 +101,7 @@ class RoomConnection(
                     }
 
                     webSocket.send(joinMessage.toString())
-                    updateStatus("Entrando na sala...")
+                    updateStatus("Joining room...")
                 }
 
                 override fun onMessage(
@@ -147,12 +147,12 @@ class RoomConnection(
                                 }
 
                                 updatePlayers()
-                                updateStatus("Conectado à sala!")
+                                updateStatus("Connected to room!")
                             }
 
                             "refused" -> {
                                 val reason = message.optString("reason")
-                                updateStatus("Entrada recusada: $reason")
+                                updateStatus("Join refused: $reason")
                             }
 
                             "peer-joined" -> {
@@ -169,7 +169,7 @@ class RoomConnection(
                                 players.add(newPlayer)
                                 updatePlayers()
 
-                                updateStatus("Um jogador entrou na sala!")
+                                updateStatus("A player joined the room!")
                             }
 
                             "peer-updated" -> {
@@ -219,7 +219,7 @@ class RoomConnection(
                         }
 
                     } catch (_: Exception) {
-                        updateStatus("Mensagem recebida inválida.")
+                        updateStatus("Received an invalid message.")
                     }
                 }
 
@@ -229,7 +229,7 @@ class RoomConnection(
                     response: Response?
                 ) {
                     updateStatus(
-                        "Erro de conexão: ${t.message ?: "desconhecido"}"
+                        "Connection error: ${t.message ?: "unknown"}"
                     )
                 }
 
@@ -239,7 +239,7 @@ class RoomConnection(
                     reason: String
                 ) {
                     welcomed = false
-                    updateStatus("Conexão encerrada.")
+                    updateStatus("Connection closed.")
                     players.clear()
                     updatePlayers()
                 }
@@ -260,7 +260,7 @@ class RoomConnection(
     }
 
     fun disconnect() {
-        webSocket?.close(1000, "Saindo da sala")
+        webSocket?.close(1000, "Leaving room")
         webSocket = null
         welcomed = false
 
