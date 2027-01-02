@@ -31,6 +31,10 @@ internal class Gen6OverworldSync(
     private var waitingReported = false
 
     init {
+        room.onPeerLeft = { playerId ->
+            remoteStates.remove(playerId)
+            onStatus("A remote player left (${remoteStates.size} remaining)")
+        }
         onStatus("Waiting for the Pokémon X/Y overworld...")
     }
 
