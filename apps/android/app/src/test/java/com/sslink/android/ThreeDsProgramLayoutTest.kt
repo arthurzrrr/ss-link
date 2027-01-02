@@ -15,6 +15,7 @@ class ThreeDsProgramLayoutTest {
 
         val ncch = ByteArray(0x408)
         "NCCH".forEachIndexed { i, c -> ncch[0x100 + i] = c.code.toByte() }
+        "CTR-P-EKJA".forEachIndexed { i, c -> ncch[0x150 + i] = c.code.toByte() }
         // Code: one 0x1000-byte page, with 0x900 bytes used.
         putU32(ncch, 0x210, 0x00100000L)
         putU32(ncch, 0x214, 1)
@@ -34,6 +35,7 @@ class ThreeDsProgramLayoutTest {
         assertEquals(0x00101000L, tails.code.endExclusive)
         assertEquals(0x00201600L, tails.data.start)
         assertEquals(0x00202000L, tails.data.endExclusive)
+        assertEquals("EKJA", tails.gameCode)
     }
 
     @Test fun rejectsWrongContainerAndPartitionMagic() {
@@ -43,6 +45,14 @@ class ThreeDsProgramLayoutTest {
         val (validNcsd, invalidNcch) = fixture()
         invalidNcch[0x100] = 0
         assertNull(ThreeDsProgramLayout.parse(validNcsd, invalidNcch))
+    }
+
+    @Test fun readsTheGameCodeFromTheNcchProductCode() {
+        val (ncsd, ncch) = fixture()
+        "CTR-P-EK2A".forEachIndexed { i, c -> ncch[0x150 + i] = c.code.toByte() }
+        assertEquals("EK2A", ThreeDsProgramLayout.parse(ncsd, ncch)?.gameCode)
+        "NOT-A-GAME".forEachIndexed { i, c -> ncch[0x150 + i] = c.code.toByte() }
+        assertNull(ThreeDsProgramLayout.parse(ncsd, ncch))
     }
 
     @Test fun rejectsMisalignedOrImpossibleCodeRegion() {
