@@ -23,24 +23,36 @@ object AzaharGameMemory {
     private const val ADDRESS_SPACE_SIZE = 0x1_0000_0000L
     private const val MAX_READ_WRITE_BYTES = 16 * 1024 * 1024
 
-    /** Returns only valid mapped regions reported by the loaded Pokémon process. */
+    @Volatile
+    private var cachedRegions: List<GameMemoryRegion>? = null
+
+    /** Invalidate when a ROM/core is started or stopped. */
+    fun invalidate() {
+        synchronized(this) { cachedRegions = null }
+    }
+
+    /** Returns a cached, validated map; querying the native core every frame is unnecessary. */
     fun regions(maxRegions: Int = 512): List<GameMemoryRegion> {
         if (maxRegions <= 0) return emptyList()
-        val raw = NativeCore.nativeGetGameMemoryRegions(maxRegions.coerceAtMost(512))
-        val result = ArrayList<GameMemoryRegion>(raw.size / 2)
-        var index = 0
-        while (index + 1 < raw.size) {
-            val base = raw[index]
-            val size = raw[index + 1]
-            if (base >= 0 && size > 0 &&
-                base < ADDRESS_SPACE_SIZE &&
-                size <= ADDRESS_SPACE_SIZE - base
-            ) {
-                result.add(GameMemoryRegion(base, size))
+        cachedRegions?.let { return it }
+        synchronized(this) {
+            cachedRegions?.let { return it }
+            val raw = NativeCore.nativeGetGameMemoryRegions(512)
+            val result = ArrayList<GameMemoryRegion>(raw.size / 2)
+            var index = 0
+            while (index + 1 < raw.size) {
+                val base = raw[index]
+                val size = raw[index + 1]
+                if (base >= 0 && size > 0 &&
+                    base < ADDRESS_SPACE_SIZE &&
+                    size <= ADDRESS_SPACE_SIZE - base
+                ) {
+                    result.add(GameMemoryRegion(base, size))
+                }
+                index += 2
             }
-            index += 2
+            return result.sortedBy { it.base }.also { cachedRegions = it }
         }
-        return result.sortedBy { it.base }
     }
 
     /** Reads only when the complete range belongs to one mapped game-memory region. */
