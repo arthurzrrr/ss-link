@@ -94,7 +94,7 @@ internal object Arm32Assembler {
             val value = imm(token)
             if (shift != null) error("Immediate shift is unsupported")
             for (turn in 0..15) {
-                val rotated = if (turn == 0) value else ((value shl (turn * 2)) or (value ushr (32 - turn * 2))) and 0xffffffffL
+                val rotated = Integer.rotateRight(value.toInt(), turn * 2).toLong() and 0xffffffffL
                 if (rotated < 0x100L) return 0x02000000L or (turn.toLong() shl 8) or rotated
             }
             error("Immediate cannot be encoded: $token")
@@ -112,7 +112,7 @@ internal object Arm32Assembler {
                 val name = calc.groupValues[1]
                 val kind = when (name) { "mov", "mvn" -> "d"; "tst", "cmp", "cmn" -> "n"; else -> "" }
                 require(!(kind == "n" && calc.groupValues[2].isNotEmpty()))
-                count(if (kind.isNotEmpty()) 2, 3 else 3, 4)
+                if (kind.isNotEmpty()) count(2, 3) else count(3, 4)
                 val first = reg(args[0])
                 val regs = when (kind) {
                     "d" -> first.toLong() shl 12
