@@ -1,5 +1,8 @@
 package com.sslink.android
 
+import java.io.File
+import java.io.RandomAccessFile
+
 /**
  * Reads the 3DS NCSD/NCCH ExHeader layout used by the original ss-link engine.
  *
@@ -23,6 +26,27 @@ internal object ThreeDsProgramLayout {
     }
 
     data class Tails(val code: Tail, val data: Tail)
+
+    /** Reads the NCSD partition and NCCH header from a copied ROM file without loading the whole ROM. */
+    fun read(file: File): Tails? {
+        if (!file.isFile || file.length() < 0x200L) return null
+        return runCatching {
+            RandomAccessFile(file, "r").use { rom ->
+                val ncsd = ByteArray(0x200)
+                rom.seek(0L)
+                rom.readFully(ncsd)
+                if (!hasMagic(ncsd, NCSD_MAGIC_OFFSET, "NCSD")) return@use null
+                val partitionUnits = u32(ncsd, NCSD_GAME_PARTITION_OFFSET) ?: return@use null
+                if (partitionUnits == 0L || partitionUnits > Long.MAX_VALUE / UNIT) return@use null
+                val partitionAt = partitionUnits * UNIT
+                if (partitionAt > rom.length() - HEADER_SIZE) return@use null
+                val ncch = ByteArray(HEADER_SIZE)
+                rom.seek(partitionAt)
+                rom.readFully(ncch)
+                parse(ncsd, ncch)
+            }
+        }.getOrNull()
+    }
 
     /** Both inputs are exact header slices read from the ROM. */
     fun parse(ncsd: ByteArray, ncch: ByteArray): Tails? {
