@@ -1,7 +1,9 @@
 package com.sslink.android
 
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /**
  * Reads the live Gen-6 field-player snapshot from the validated EU X/Y memory layout.
@@ -11,7 +13,7 @@ internal class Gen6OverworldSync(
     private val room: RoomConnection,
     private val onStatus: (String) -> Unit = {}
 ) {
-    private val remoteStates = linkedMapOf<String, JSONObject>()
+    private val remoteStates = ConcurrentHashMap<String, JSONObject>()
     private val transport = GameSyncTransport(
         room = room,
         onRemoteState = { playerId, state ->
@@ -124,17 +126,23 @@ internal class Gen6OverworldSync(
             else -> if ((flags and 0x20L) != 0L) "run" else "walk"
         }
 
+        // Match the Actor wire shape used by packages/engines/pokemon-gen6.
+        // Exact coordinates are measured in sixteenths of a map tile (tile size = 18).
+        val sixteenth = 18f / 16f
         return JSONObject().apply {
             put("world", "kalos")
             put("mapId", mapId)
             put("x", floor(px / 18f).toInt())
             put("y", floor(pz / 18f).toInt())
-            put("height", height)
-            put("exactX", px)
-            put("exactZ", pz)
+            put("outdoors", false)
             put("facing", facing)
             put("look", look)
             put("pace", pace)
+            put("exact", JSONObject().apply {
+                put("x", (px / sixteenth).roundToInt())
+                put("y", (pz / sixteenth).roundToInt())
+                put("height", (height / sixteenth).roundToInt())
+            })
         }
     }
 }
