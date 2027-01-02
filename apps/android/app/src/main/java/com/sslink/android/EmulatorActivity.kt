@@ -312,7 +312,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         val underrunDelta = (underruns - lastUnderrunCount).coerceAtLeast(0)
                         performanceReport += String.format(
                             java.util.Locale.US,
-                            "%.1fs | %.1f | %.2f | %.2f | %.0f | %.2fx | +%d\\n",
+                            "%.1fs | %.1f | %.2f | %.2f | %.0f | %.2fx | +%d\n",
                             (now - sessionStartedAt) / 1_000_000_000.0,
                             measuredFps,
                             coreTimeNanos / 120_000_000.0,
