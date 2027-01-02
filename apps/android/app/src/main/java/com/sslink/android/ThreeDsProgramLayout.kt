@@ -25,7 +25,7 @@ internal object ThreeDsProgramLayout {
         val isEmpty: Boolean get() = size == 0L
     }
 
-    data class Tails(val code: Tail, val data: Tail)
+    data class Tails(val code: Tail, val data: Tail, val gameCode: String)
 
     /** Reads the NCSD partition and NCCH header from a copied ROM file without loading the whole ROM. */
     fun read(file: File): Tails? {
@@ -57,6 +57,9 @@ internal object ThreeDsProgramLayout {
         val partitionUnits = u32(ncsd, NCSD_GAME_PARTITION_OFFSET) ?: return null
         if (partitionUnits == 0L || partitionUnits > Long.MAX_VALUE / UNIT) return null
 
+        val productCode = String(ncch, 0x150, 16, Charsets.US_ASCII).trimEnd('\u0000', ' ')
+        if (!productCode.startsWith("CTR-P-") || productCode.length < 10) return null
+        val gameCode = productCode.takeLast(4)
         val code = part(ncch, 0x210) ?: return null
         val data = part(ncch, 0x230) ?: return null
         val zeroFill = u32(ncch, 0x23c) ?: return null
@@ -69,7 +72,7 @@ internal object ThreeDsProgramLayout {
             dataTail.endExclusive > 0x1_0000_0000L
         ) return null
         if (codeTail.start > codeTail.endExclusive || dataTail.start > dataTail.endExclusive) return null
-        return Tails(codeTail, dataTail)
+        return Tails(codeTail, dataTail, gameCode)
     }
 
     private fun part(bytes: ByteArray, offset: Int): Part? {
