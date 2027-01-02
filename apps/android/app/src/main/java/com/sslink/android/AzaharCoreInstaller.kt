@@ -36,13 +36,13 @@ object AzaharCoreInstaller {
         val extension = safeName.substringAfterLast('.', "3ds").lowercase()
         val romFile = File(romDir, "selected_game.$extension")
         val input = context.contentResolver.openInputStream(romUri)
-            ?: return "Não foi possível abrir o arquivo selecionado."
+            ?: return "Could not open the selected file."
         input.use { source ->
             romFile.outputStream().use { output -> source.copyTo(output) }
         }
 
         if (!romFile.exists() || romFile.length() == 0L) {
-            return "O arquivo selecionado está vazio ou não pôde ser copiado."
+            return "The selected file is empty or could not be copied."
         }
 
         return NativeCore.nativeStartGame(
