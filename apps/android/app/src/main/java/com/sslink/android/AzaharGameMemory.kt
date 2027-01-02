@@ -57,4 +57,16 @@ object AzaharGameMemory {
         if (regions().none { it.contains(address, bytes.size) }) return false
         return NativeCore.nativeWriteGameMemory(address, bytes)
     }
+
+    /**
+     * Writes ARM-state instructions through Azahar's code-aware memory export.
+     * The native export invalidates the JIT cache after the write.
+     */
+    fun writeCode(address: Long, instructions: ByteArray): Boolean {
+        if (address < 0 || address > 0xffffffffL || address % 4L != 0L) return false
+        if (instructions.isEmpty() || instructions.size % 4 != 0) return false
+        if (instructions.size > MAX_READ_WRITE_BYTES) return false
+        if (regions().none { it.contains(address, instructions.size) }) return false
+        return NativeCore.nativeWriteGameMemory(address, instructions)
+    }
 }
