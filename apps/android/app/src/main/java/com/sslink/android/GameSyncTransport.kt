@@ -32,7 +32,7 @@ class GameSyncTransport(
     /** Broadcast a compact state snapshot to every other player in the room. */
     fun broadcast(state: JSONObject): Boolean {
         if (state.toString().length > MAX_PACKET_CHARS) {
-            onProtocolError("Estado multiplayer excede o limite de tamanho.")
+            onProtocolError("Multiplayer state packet exceeds the size limit.")
             return false
         }
 
@@ -48,7 +48,7 @@ class GameSyncTransport(
 
     private fun receive(playerId: String, packet: JSONObject) {
         if (packet.optInt("v", -1) != PROTOCOL_VERSION) {
-            onProtocolError("Versão de sincronização incompatível.")
+            onProtocolError("Incompatible multiplayer protocol version.")
             return
         }
 
