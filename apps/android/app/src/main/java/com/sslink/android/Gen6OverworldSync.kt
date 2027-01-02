@@ -3,7 +3,6 @@ package com.sslink.android
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
-import kotlin.math.roundToInt
 
 /**
  * Reads the live Gen-6 field-player snapshot from the validated EU X/Y memory layout.
@@ -159,9 +158,9 @@ internal class Gen6OverworldSync(
             put("look", look)
             put("pace", pace)
             put("exact", JSONObject().apply {
-                put("x", (px / sixteenth).roundToInt())
-                put("y", (pz / sixteenth).roundToInt())
-                put("height", (height / sixteenth).roundToInt())
+                put("x", floor(px / sixteenth).toInt())
+                put("y", floor(pz / sixteenth).toInt())
+                put("height", floor(height / sixteenth).toInt())
             })
         }
     }
