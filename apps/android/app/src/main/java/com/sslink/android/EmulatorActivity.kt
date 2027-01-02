@@ -171,7 +171,8 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 appendLine("ROM: ${uri.lastPathSegment ?: "selected game"}")
                 appendLine()
                 appendLine("Samples are recorded approximately every 2 seconds.")
-                appendLine("time | FPS | core ms/frame | video ms/frame | audio samples/frame | playback speed | audio underruns")
+                appendLine("Core FPS is not the same as frames actually processed by Android.")
+                appendLine("time | core FPS | core ms/frame | video ms/frame | audio samples/frame | playback speed | audio underruns | UI frames | UI avg ms | UI >16.7ms | UI >33.3ms | GPU avg ms | dropped reports")
             }
             val fps = NativeCore.nativeGetFps().coerceIn(10.0, 240.0)
             val frameDurationNanos = (1_000_000_000.0 / fps).toLong()
@@ -347,16 +348,23 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         val measuredFps = 120.0 * 1_000_000_000.0 / elapsed
                         val underruns = audio.underrunCount
                         val underrunDelta = (underruns - lastUnderrunCount).coerceAtLeast(0)
+                        val uiMetrics = frameMetrics.snapshotAndReset()
                         performanceReport += String.format(
                             java.util.Locale.US,
-                            "%.1fs | %.1f | %.2f | %.2f | %.0f | %.2fx | +%d\n",
+                            "%.1fs | %.1f | %.2f | %.2f | %.0f | %.2fx | +%d | %d | %.2f | %d | %d | %.2f | %d\n",
                             (now - sessionStartedAt) / 1_000_000_000.0,
                             measuredFps,
                             coreTimeNanos / 120_000_000.0,
                             videoTimeNanos / 120_000_000.0,
                             audioSampleTotal / 120.0,
                             audioSpeed,
-                            underrunDelta
+                            underrunDelta,
+                            uiMetrics.frameCount,
+                            uiMetrics.averageMs,
+                            uiMetrics.over16Ms,
+                            uiMetrics.over33Ms,
+                            uiMetrics.averageGpuMs,
+                            uiMetrics.droppedReports
                         )
                         performanceStatus = String.format(
                             java.util.Locale.US,
@@ -745,4 +753,60 @@ private fun createAudioTrack(sampleRate: Int): AudioTrack {
         .setTransferMode(AudioTrack.MODE_STREAM)
         .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
         .build()
+}
+
+
+/** Measures Android window frame processing independently from the emulator core. */
+private class AndroidFrameMetrics {
+    private var frames = 0L
+    private var totalNanos = 0L
+    private var gpuFrames = 0L
+    private var gpuNanos = 0L
+    private var over16Ms = 0L
+    private var over33Ms = 0L
+    private var dropped = 0L
+
+    @Synchronized
+    fun record(total: Long, gpu: Long, droppedReports: Int) {
+        if (total > 0L) {
+            frames++
+            totalNanos += total
+            if (total > 16_700_000L) over16Ms++
+            if (total > 33_300_000L) over33Ms++
+        }
+        if (gpu > 0L) {
+            gpuFrames++
+            gpuNanos += gpu
+        }
+        dropped += droppedReports.coerceAtLeast(0)
+    }
+
+    @Synchronized
+    fun snapshotAndReset(): Snapshot {
+        val result = Snapshot(
+            frames,
+            if (frames > 0) totalNanos / frames / 1_000_000.0 else 0.0,
+            over16Ms,
+            over33Ms,
+            if (gpuFrames > 0) gpuNanos / gpuFrames / 1_000_000.0 else 0.0,
+            dropped
+        )
+        frames = 0L
+        totalNanos = 0L
+        gpuFrames = 0L
+        gpuNanos = 0L
+        over16Ms = 0L
+        over33Ms = 0L
+        dropped = 0L
+        return result
+    }
+
+    data class Snapshot(
+        val frameCount: Long,
+        val averageMs: Double,
+        val over16Ms: Long,
+        val over33Ms: Long,
+        val averageGpuMs: Double,
+        val droppedReports: Long
+    )
 }
