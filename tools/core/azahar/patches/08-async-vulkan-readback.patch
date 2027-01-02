@@ -16,7 +16,7 @@ diff --git a/src/citra_libretro/libretro_vk.cpp b/src/citra_libretro/libretro_vk
      }
  
 +    // Do not stall the emulation thread waiting for this frame's GPU readback.
-+    // Consume the previous transfer only when its fence is already signaled.
++    // Consume the previous transfer only when its fence is already signaled; never block here.
 +    if (own.readback_pending) {
 +        if (device.getFenceStatus(own.fence) != vk::Result::eSuccess) {
 +            return;
