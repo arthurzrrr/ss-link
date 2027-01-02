@@ -1,7 +1,7 @@
 diff --git a/src/citra_libretro/libretro_vk.cpp b/src/citra_libretro/libretro_vk.cpp
 --- a/src/citra_libretro/libretro_vk.cpp
 +++ b/src/citra_libretro/libretro_vk.cpp
-@@ -324,5 +324,9 @@ struct OwnVulkan {
+@@ -324,6 +324,9 @@ struct OwnVulkan {
      vk::DeviceMemory memory;
      const u32* mapped{};
      vk::DeviceSize size{};
