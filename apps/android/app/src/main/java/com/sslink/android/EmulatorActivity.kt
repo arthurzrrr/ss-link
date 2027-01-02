@@ -88,6 +88,7 @@ class EmulatorActivity : ComponentActivity() {
 
     override fun onDestroy() {
         NativeCore.nativeStopGame()
+        AzaharGameMemory.invalidate()
         super.onDestroy()
     }
 
@@ -158,9 +159,14 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             val frameDurationNanos = (1_000_000_000.0 / fps).toLong()
             val audio = createAudioTrack(NativeCore.nativeGetSampleRate())
             // Never block emulation waiting for the speaker; prefer fresh audio over latency.
-            val audioQueue = Channel<ShortArray>(
+            // Reuse PCM arrays instead of allocating a new JNI ShortArray every frame.
+            // Six buffers cover the producer, writer and four queued batches.
+            val audioBufferPool = Channel<ShortArray>(capacity = 6)
+            repeat(6) { audioBufferPool.trySend(ShortArray(8192)) }
+            val audioQueue = Channel<AudioBatch>(
                 capacity = 4,
-                onBufferOverflow = BufferOverflow.DROP_OLDEST
+                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+                onUndeliveredElement = { batch -> audioBufferPool.trySend(batch.samples) }
             )
             audio.play()
             // Give audio its own high-priority thread so frame work cannot starve output.
@@ -171,14 +177,18 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 }, "ss-link-audio-output")
             }.asCoroutineDispatcher()
             val audioWriter = launch(audioWriterDispatcher) {
-                for (samples in audioQueue) {
-                    var offset = 0
-                    while (offset < samples.size) {
-                        val written = audio.write(
-                            samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING
-                        )
-                        if (written <= 0) break
-                        offset += written
+                for (batch in audioQueue) {
+                    try {
+                        var offset = 0
+                        while (offset < batch.count) {
+                            val written = audio.write(
+                                batch.samples, offset, batch.count - offset, AudioTrack.WRITE_BLOCKING
+                            )
+                            if (written <= 0) break
+                            offset += written
+                        }
+                    } finally {
+                        audioBufferPool.trySend(batch.samples)
                     }
                 }
             }
@@ -264,10 +274,17 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                             }
                         }
                         val videoElapsed = System.nanoTime() - videoStartedAt
-                        val samples = NativeCore.nativeDrainAudio()
+                        val audioBuffer = audioBufferPool.tryReceive().getOrNull()
+                        val audioBatch = if (audioBuffer != null) {
+                            val count = NativeCore.nativeDrainAudio(audioBuffer)
+                            if (count > 0) AudioBatch(audioBuffer, count) else {
+                                audioBufferPool.trySend(audioBuffer)
+                                null
+                            }
+                        } else null
                         val actualWorkNanos = (System.nanoTime() - workStartedAt).coerceAtLeast(1L)
                         runCatching { performanceHintSession?.reportActualWorkDuration(actualWorkNanos) }
-                        QuadFrame(bitmap, samples, clockUpdated, probe, bootstrapStatus, coreElapsed, videoElapsed)
+                        QuadFrame(bitmap, audioBatch, clockUpdated, probe, bootstrapStatus, coreElapsed, videoElapsed)
                     }
                     clockStatus = if (output.clockUpdated) {
                         "3DS clock: active"
@@ -281,8 +298,10 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     output.bootstrapStatus?.let { gameStatus = it }
 
                     output.bitmap?.let { frame = it; frameRevision += 1 }
-                    if (output.audio.isNotEmpty()) {
-                        audioQueue.trySend(output.audio)
+                    output.audio?.let { batch ->
+                        if (audioQueue.trySend(batch).isFailure) {
+                            audioBufferPool.trySend(batch.samples)
+                        }
                     }
                     audioSpeedWindowFrames += 1
                     if (audioSpeedWindowFrames >= 30) {
@@ -303,7 +322,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                     }
                     coreTimeNanos += output.coreTimeNanos
                     videoTimeNanos += output.videoTimeNanos
-                    audioSampleTotal += output.audio.size
+                    audioSampleTotal += output.audio?.count ?: 0
                     if (frameCounter % 120 == 0) {
                         val now = System.nanoTime()
                         val elapsed = (now - metricsStartedAt).coerceAtLeast(1L)
@@ -348,6 +367,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 emulationDispatcher.close()
                 audioQueue.close()
                 audioWriter.join()
+                audioBufferPool.close()
                 audioWriterDispatcher.close()
                 audio.pause()
                 audio.flush()
@@ -561,9 +581,14 @@ private fun BoxWithConstraintsScope.TouchZone(
     )
 }
 
+private data class AudioBatch(
+    val samples: ShortArray,
+    val count: Int
+)
+
 private data class QuadFrame(
     val bitmap: Bitmap?,
-    val audio: ShortArray,
+    val audio: AudioBatch?,
     val clockUpdated: Boolean,
     val probe: GameProbeResult?,
     val bootstrapStatus: String?,
