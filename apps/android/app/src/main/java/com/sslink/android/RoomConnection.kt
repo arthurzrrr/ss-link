@@ -32,8 +32,10 @@ class RoomConnection(
     private var webSocket: WebSocket? = null
 
     var onPlayers: ((List<RoomPlayer>) -> Unit)? = null
-    /** Mensagens das funcionalidades recebidas de outros jogadores. */
+    /** Messages received by in-game and room features. */
     var onRoomMessage: ((from: String, channel: String, payload: JSONObject) -> Unit)? = null
+    /** Notifies active game features when a remote player leaves the room. */
+    var onPeerLeft: ((playerId: String) -> Unit)? = null
 
     private var welcomed = false
 
@@ -196,7 +198,8 @@ class RoomConnection(
                                 }
 
                                 updatePlayers()
-                                updateStatus("Um jogador saiu da sala.")
+                                mainHandler.post { onPeerLeft?.invoke(id) }
+                                updateStatus("A player left the room.")
                             }
 
                             "msg" -> {
