@@ -267,3 +267,8 @@ class RoomConnection(
         updatePlayers()
     }
 }
+
+/** Shares the active room socket between the lobby and the emulator activity. */
+internal object RoomSession {
+    @Volatile var current: RoomConnection? = null
+}
