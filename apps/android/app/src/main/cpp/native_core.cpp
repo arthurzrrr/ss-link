@@ -76,6 +76,7 @@ std::atomic<uint16_t> joypad_mask{0};
 std::atomic<int16_t> pointer_x{0};
 std::atomic<int16_t> pointer_y{0};
 std::atomic<bool> pointer_pressed{false};
+std::atomic<bool> video_enabled{true};
 
 void log_message(retro_log_level level, const char* format, ...) {
     const char* tag = level >= RETRO_LOG_ERROR ? "E" : level >= RETRO_LOG_WARN ? "W" : "I";
@@ -113,6 +114,10 @@ bool environment_callback(unsigned command, void* data) {
             return true;
         case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
             *static_cast<bool*>(data) = true;
+            return true;
+        case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+            *static_cast<int*>(data) = RETRO_AV_ENABLE_AUDIO |
+                (video_enabled.load(std::memory_order_relaxed) ? RETRO_AV_ENABLE_VIDEO : 0);
             return true;
         case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
             return *static_cast<retro_pixel_format*>(data) == RETRO_PIXEL_FORMAT_XRGB8888;
@@ -426,6 +431,11 @@ Java_com_sslink_android_NativeCore_nativeDrainAudio(JNIEnv* env, jobject) {
         audio_size = 0;
     }
     return result;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sslink_android_NativeCore_nativeSetVideoEnabled(JNIEnv*, jobject, jboolean enabled) {
+    video_enabled.store(enabled == JNI_TRUE, std::memory_order_relaxed);
 }
 
 extern "C" JNIEXPORT void JNICALL
