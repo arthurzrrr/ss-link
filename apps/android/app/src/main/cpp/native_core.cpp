@@ -5,6 +5,7 @@
 #include "libretro.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
@@ -35,7 +36,8 @@ using SslinkWrite = bool (*)(uint32_t, const void*, uint32_t);
 using SslinkRegions = uint32_t (*)(uint32_t*, uint32_t);
 using SslinkSetClock = bool (*)(uint64_t);
 
-std::mutex state_mutex;
+std::mutex video_mutex;
+std::mutex audio_mutex;
 std::mutex core_mutex;
 void* core_handle = nullptr;
 bool initialized = false;
@@ -66,7 +68,10 @@ std::vector<uint32_t> video_pixels;
 std::atomic<uint32_t> video_callback_counter{0};
 unsigned video_width = 0;
 unsigned video_height = 0;
-std::vector<int16_t> audio_samples;
+constexpr size_t audio_capacity = 96000;
+std::array<int16_t, audio_capacity> audio_samples{};
+size_t audio_head = 0;
+size_t audio_size = 0;
 std::atomic<uint16_t> joypad_mask{0};
 std::atomic<int16_t> pointer_x{0};
 std::atomic<int16_t> pointer_y{0};
@@ -160,10 +165,11 @@ void video_callback(const void* data, unsigned width, unsigned height, size_t pi
     // the core running at its native rate but publish every second frame.
     if ((video_callback_counter.fetch_add(1, std::memory_order_relaxed) & 1u) != 0u)
         return;
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lock(video_mutex);
     video_width = width;
     video_height = height;
-    video_pixels.resize(static_cast<size_t>(width) * height);
+    const size_t pixel_count = static_cast<size_t>(width) * height;
+    if (video_pixels.size() != pixel_count) video_pixels.resize(pixel_count);
     const auto* bytes = static_cast<const uint8_t*>(data);
     for (unsigned y = 0; y < height; ++y) {
         const auto* row = reinterpret_cast<const uint32_t*>(
@@ -176,15 +182,35 @@ void video_callback(const void* data, unsigned width, unsigned height, size_t pi
 
 size_t audio_callback(const int16_t* data, size_t frames) {
     if (!data || frames == 0) return frames;
-    std::lock_guard<std::mutex> lock(state_mutex);
-    const size_t samples = frames * 2;
-    constexpr size_t max_samples = 96000;
-    if (audio_samples.size() + samples > max_samples) {
-        const size_t excess = audio_samples.size() + samples - max_samples;
-        audio_samples.erase(audio_samples.begin(), audio_samples.begin() +
-                            static_cast<std::ptrdiff_t>(std::min(excess, audio_samples.size())));
+    std::lock_guard<std::mutex> lock(audio_mutex);
+    size_t samples = frames * 2;
+    const int16_t* source = data;
+
+    // Keep only the newest audio when the consumer falls behind. The fixed-size
+    // ring avoids vector growth and the O(n) front erase on the emulation thread.
+    if (samples >= audio_capacity) {
+        source += samples - audio_capacity;
+        samples = audio_capacity;
+        std::memcpy(audio_samples.data(), source, audio_capacity * sizeof(int16_t));
+        audio_head = 0;
+        audio_size = audio_capacity;
+        return frames;
     }
-    audio_samples.insert(audio_samples.end(), data, data + samples);
+
+    const size_t overflow = audio_size + samples > audio_capacity
+        ? audio_size + samples - audio_capacity : 0;
+    audio_head = (audio_head + overflow) % audio_capacity;
+    audio_size -= overflow;
+
+    const size_t tail = (audio_head + audio_size) % audio_capacity;
+    const size_t first_count = std::min(samples, audio_capacity - tail);
+    std::memcpy(audio_samples.data() + tail, source, first_count * sizeof(int16_t));
+    const size_t second_count = samples - first_count;
+    if (second_count > 0) {
+        std::memcpy(audio_samples.data(), source + first_count,
+                    second_count * sizeof(int16_t));
+    }
+    audio_size += samples;
     return frames;
 }
 
@@ -273,7 +299,8 @@ Java_com_sslink_android_NativeCore_nativeStartGame(
     env->ReleaseStringUTFChars(system_path, system_chars);
 
     std::lock_guard<std::mutex> lifecycle_lock(core_mutex);
-    { std::lock_guard<std::mutex> state_lock(state_mutex); video_pixels.clear(); audio_samples.clear(); }
+    { std::lock_guard<std::mutex> video_lock(video_mutex); video_pixels.clear(); }
+    { std::lock_guard<std::mutex> audio_lock(audio_mutex); audio_head = 0; audio_size = 0; }
     close_core_locked();
 
     core_handle = dlopen(core_file.c_str(), RTLD_NOW | RTLD_LOCAL);
@@ -340,7 +367,7 @@ Java_com_sslink_android_NativeCore_nativeRunFrame(JNIEnv*, jobject) {
 
 extern "C" JNIEXPORT jintArray JNICALL
 Java_com_sslink_android_NativeCore_nativeGetVideoFrame(JNIEnv* env, jobject) {
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lock(video_mutex);
     if (video_pixels.empty()) return env->NewIntArray(0);
     const jsize size = static_cast<jsize>(video_pixels.size());
     jintArray result = env->NewIntArray(size);
@@ -353,7 +380,7 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_sslink_android_NativeCore_nativeCopyVideoFrame(
     JNIEnv* env, jobject, jintArray target) {
     if (!target) return JNI_FALSE;
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lock(video_mutex);
     const jsize target_size = env->GetArrayLength(target);
     if (target_size < 0 || static_cast<size_t>(target_size) != video_pixels.size())
         return JNI_FALSE;
@@ -367,24 +394,37 @@ Java_com_sslink_android_NativeCore_nativeCopyVideoFrame(
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_sslink_android_NativeCore_nativeGetVideoWidth(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lock(video_mutex);
     return static_cast<jint>(video_width);
 }
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_sslink_android_NativeCore_nativeGetVideoHeight(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(state_mutex);
+    std::lock_guard<std::mutex> lock(video_mutex);
     return static_cast<jint>(video_height);
 }
 
 extern "C" JNIEXPORT jshortArray JNICALL
 Java_com_sslink_android_NativeCore_nativeDrainAudio(JNIEnv* env, jobject) {
-    std::lock_guard<std::mutex> lock(state_mutex);
-    const jsize size = static_cast<jsize>(audio_samples.size());
+    std::lock_guard<std::mutex> lock(audio_mutex);
+    const jsize size = static_cast<jsize>(audio_size);
     jshortArray result = env->NewShortArray(size);
-    if (result && size > 0)
-        env->SetShortArrayRegion(result, 0, size, audio_samples.data());
-    audio_samples.clear();
+    if (!result) return nullptr;
+
+    const size_t first_count = std::min(audio_size, audio_capacity - audio_head);
+    if (first_count > 0) {
+        env->SetShortArrayRegion(result, 0, static_cast<jsize>(first_count),
+                                 audio_samples.data() + audio_head);
+    }
+    const size_t second_count = audio_size - first_count;
+    if (second_count > 0 && !env->ExceptionCheck()) {
+        env->SetShortArrayRegion(result, static_cast<jsize>(first_count),
+                                 static_cast<jsize>(second_count), audio_samples.data());
+    }
+    if (!env->ExceptionCheck()) {
+        audio_head = 0;
+        audio_size = 0;
+    }
     return result;
 }
 
@@ -425,7 +465,8 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_sslink_android_NativeCore_nativeStopGame(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(core_mutex);
     close_core_locked();
-    { std::lock_guard<std::mutex> state_lock(state_mutex); video_pixels.clear(); audio_samples.clear(); video_width = video_height = 0; video_callback_counter.store(0); }
+    { std::lock_guard<std::mutex> video_lock(video_mutex); video_pixels.clear(); video_width = video_height = 0; video_callback_counter.store(0); }
+    { std::lock_guard<std::mutex> audio_lock(audio_mutex); audio_head = 0; audio_size = 0; }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
