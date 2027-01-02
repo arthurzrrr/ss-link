@@ -9,6 +9,7 @@ diff --git a/src/citra_libretro/libretro_vk.cpp b/src/citra_libretro/libretro_vk
 +    u32 pending_width{};
 +    u32 pending_height{};
      VulkanFrame frame;
++    bool seen = true;
  };
 @@ -384,6 +387,25 @@ void ReadVulkanFrame(vk::Image image, u32 width, u32 height) {
          own.fence = device.createFence({});
