@@ -141,6 +141,7 @@ internal class Arm32GameCaller(
             ldr r12, [r4, #func]
             blx r12
             add sp, sp, #16
+            finish:
             str r0, [r4, #result]
             str r5, [r4, #done]
             out:
