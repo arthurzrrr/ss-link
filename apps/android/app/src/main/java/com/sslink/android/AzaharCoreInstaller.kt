@@ -11,7 +11,7 @@ import java.io.File
  */
 object AzaharCoreInstaller {
     @Volatile
-    var programTails: ThreeDsProgramLayout.Tails? = null
+    internal var programTails: ThreeDsProgramLayout.Tails? = null
         private set
 
     private const val CORE_ASSET = "azahar/azahar_libretro.so"
