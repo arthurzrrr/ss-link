@@ -106,7 +106,7 @@ private fun generateQrCode(content: String): Bitmap {
 fun MainScreen() {
     var roomCode by remember { mutableStateOf("") }
     var status by remember {
-        mutableStateOf("Conecte-se com seus amigos para jogar juntos.")
+        mutableStateOf("Connect with your friends and play together.")
     }
     var connected by remember { mutableStateOf(false) }
     var players by remember { mutableStateOf(emptyList<RoomPlayer>()) }
@@ -206,7 +206,7 @@ fun MainScreen() {
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "DUAS PARTIDAS. UM MUNDO COMPARTILHADO.",
+                text = "TWO SAVES. ONE SHARED WORLD.",
                 fontSize = 10.sp,
                 letterSpacing = 2.1.sp,
                 color = Color(0xFFB7C1D4)
@@ -221,7 +221,7 @@ fun MainScreen() {
                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66FFFFFF)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
             ) {
-                Text("Abrir jogo", fontWeight = FontWeight.Medium)
+                Text("Open Nintendo 3DS Game", fontWeight = FontWeight.Medium)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -231,7 +231,7 @@ fun MainScreen() {
                 // LOBBY
 
                 Text(
-                    text = "SALA DE ESPERA",
+                    text = "WAITING ROOM",
                     fontSize = 13.sp,
                     letterSpacing = 2.sp,
                     color = accentColor,
@@ -241,7 +241,7 @@ fun MainScreen() {
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
-                    text = "Sala",
+                    text = "Lobby",
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -264,7 +264,7 @@ fun MainScreen() {
                     ) {
 
                         Text(
-                            text = "Jogadores",
+                            text = "Players",
                             color = Color.White,
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold
@@ -275,14 +275,14 @@ fun MainScreen() {
                         }
 
                         PlayerSlot(
-                            title = "JOGADOR 1",
+                            title = "PLAYER 1",
                             player = orderedPlayers.getOrNull(0),
                             cardColor = Color(0x8CFFFFFF),
                             greenColor = greenColor
                         )
 
                         PlayerSlot(
-                            title = "JOGADOR 2",
+                            title = "PLAYER 2",
                             player = orderedPlayers.getOrNull(1),
                             cardColor = Color(0xFF292E3A),
                             greenColor = greenColor
@@ -315,7 +315,7 @@ fun MainScreen() {
                     ) {
 
                         Text(
-                            text = "CÓDIGO DA SALA",
+                            text = "ROOM CODE",
                             color = Color(0xFFD0D8E6),
                             fontSize = 12.sp,
                             letterSpacing = 2.sp
@@ -412,7 +412,7 @@ fun MainScreen() {
                     border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x88FFFFFF)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                 ) {
-                    Text("Sair da sala")
+                    Text("Leave Room")
                 }
 
             } else {
@@ -432,14 +432,14 @@ fun MainScreen() {
                     ) {
 
                         Text(
-                            text = "Multijogador",
+                            text = "Multiplayer",
                             fontSize = 22.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
 
                         Text(
-                            text = "Crie uma sala e convide um amigo para jogar.",
+                            text = "Create a room and invite a friend to play.",
                             fontSize = 14.sp,
                             color = Color(0xFFADB2BE)
                         )
@@ -461,7 +461,7 @@ fun MainScreen() {
                             )
                         ) {
                             Text(
-                                text = "Criar sala",
+                                text = "Create Room",
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -479,7 +479,7 @@ fun MainScreen() {
                             },
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = {
-                                Text("Digite o código da sala")
+                                Text("Enter room code")
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(
@@ -510,7 +510,7 @@ fun MainScreen() {
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                         ) {
                             Text(
-                                text = "Entrar na sala",
+                                text = "Join Room",
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -539,7 +539,7 @@ fun MainScreen() {
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                         ) {
                             Text(
-                                text = "Ler QR Code",
+                                text = "Scan QR Code",
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -559,7 +559,7 @@ fun MainScreen() {
             Spacer(modifier = Modifier.height(32.dp))
 
             Text(
-                text = "ss-link para Android • Em desenvolvimento",
+                text = "ss-link Android • Early Development",
                 fontSize = 11.sp,
                 color = Color(0xFF656B78)
             )
@@ -652,7 +652,7 @@ private fun PlayerSlot(
 
                 if (player?.isHost == true) {
                     Text(
-                        text = "ANFITRIÃO",
+                        text = "HOST",
                         color = greenColor,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
@@ -661,7 +661,7 @@ private fun PlayerSlot(
             }
 
             Text(
-                text = if (player != null) "● CONECTADO" else "○ VAZIO",
+                text = if (player != null) "● ONLINE" else "○ EMPTY",
                 color = if (player != null) greenColor
                 else Color(0xFF777E8C),
                 fontSize = 11.sp,
