@@ -93,14 +93,14 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
     var running by remember { mutableStateOf(false) }
     var pressedMask by remember { mutableIntStateOf(0) }
     val pressedCounts = remember { IntArray(16) }
-    var clockStatus by remember { mutableStateOf("Verificando relógio do 3DS...") }
+    var clockStatus by remember { mutableStateOf("Checking 3DS clock...") }
     var memoryRegionCount by remember { mutableIntStateOf(-1) }
-    var gameStatus by remember { mutableStateOf("Aguardando leitura de Pokémon X/Y...") }
-    var performanceStatus by remember { mutableStateOf("Medição de desempenho iniciando...") }
+    var gameStatus by remember { mutableStateOf("Waiting for Pokémon X/Y memory...") }
+    var performanceStatus by remember { mutableStateOf("Starting performance measurements...") }
 
     LaunchedEffect(uri) {
         if (uri == null) {
-            status = "Nenhuma ROM foi selecionada."
+            status = "No game ROM was selected."
             return@LaunchedEffect
         }
 
@@ -108,7 +108,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             AzaharCoreInstaller.installAndStart(context, uri)
         }
         status = result
-        running = result.startsWith("Jogo carregado")
+        running = result.startsWith("Game loaded")
 
         if (running) {
             val fps = NativeCore.nativeGetFps().coerceIn(10.0, 240.0)
@@ -213,9 +213,9 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         QuadFrame(bitmap, samples, clockUpdated, probe, coreElapsed, videoElapsed)
                     }
                     clockStatus = if (output.clockUpdated) {
-                        "Relógio do 3DS: ativo"
+                        "3DS clock: active"
                     } else {
-                        "Relógio do 3DS: indisponível no núcleo"
+                        "3DS clock: unavailable in core"
                     }
                     output.probe?.let { probe ->
                         memoryRegionCount = probe.regionCount
@@ -253,7 +253,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         val underrunDelta = (underruns - lastUnderrunCount).coerceAtLeast(0)
                         performanceStatus = String.format(
                             java.util.Locale.US,
-                            "FPS %.1f • núcleo %.1f ms • vídeo %.1f ms • áudio %.0f amostras/quadro • x%.2f • underruns +%d",
+                            "FPS %.1f • core %.1f ms • video %.1f ms • audio %.0f samples/frame • x%.2f • underruns +%d",
                             measuredFps,
                             coreTimeNanos / 120_000_000.0,
                             videoTimeNanos / 120_000_000.0,
@@ -304,7 +304,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
 
         Text(status, color = Color(0xFFB8C0CE), fontSize = 12.sp)
         Text(
-            text = "$clockStatus • Memória: ${if (memoryRegionCount < 0) "aguardando" else "$memoryRegionCount regiões"}",
+            text = "$clockStatus • Memory: ${if (memoryRegionCount < 0) "waiting" else "$memoryRegionCount regions"}",
             color = Color(0xFF8FBAA2),
             fontSize = 11.sp
         )
@@ -324,7 +324,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             if (currentFrame != null && currentFrameRevision >= 0) {
                 Image(
                     bitmap = currentFrame.asImageBitmap(),
-                    contentDescription = "Tela do Nintendo 3DS",
+                    contentDescription = "Nintendo 3DS screen",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
@@ -356,7 +356,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         }
                 )
             } else {
-                Text("Aguardando o primeiro frame...", color = Color.White)
+                Text("Waiting for the first frame...", color = Color.White)
             }
 
             OshanotterOverlay { bits, down ->
@@ -520,22 +520,22 @@ private object AzaharGameProbe {
         }
 
         val holder = readU32(GAME_POINTER)
-            ?: return GameProbeResult("Memória do processo ainda não disponível.", regions.size)
-        if (holder == 0L) return GameProbeResult("Aguardando Pokémon X/Y iniciar.", regions.size)
+            ?: return GameProbeResult("Process memory is not available yet.", regions.size)
+        if (holder == 0L) return GameProbeResult("Waiting for Pokémon X/Y to start.", regions.size)
 
         val running = readU32(holder + RUNNING_OFFSET)
-            ?: return GameProbeResult("Ponteiro do jogo ainda não está acessível.", regions.size)
-        if (running == 0L) return GameProbeResult("Pokémon X/Y: menu inicial.", regions.size)
+            ?: return GameProbeResult("Game pointer is not accessible yet.", regions.size)
+        if (running == 0L) return GameProbeResult("Pokémon X/Y: title screen.", regions.size)
 
         val gameData = readU32(running)
-            ?: return GameProbeResult("Carregando dados de Pokémon X/Y...", regions.size)
-        if (gameData == 0L) return GameProbeResult("Pokémon X/Y ainda não iniciou a partida.", regions.size)
+            ?: return GameProbeResult("Loading Pokémon X/Y data...", regions.size)
+        if (gameData == 0L) return GameProbeResult("Pokémon X/Y has not started a save yet.", regions.size)
 
         val classId = readU32(gameData)
         return if (classId == GAME_DATA_CLASS) {
-            GameProbeResult("Pokémon X/Y detectado: partida em execução.", regions.size)
+            GameProbeResult("Pokémon X/Y detected: save is running.", regions.size)
         } else {
-            GameProbeResult("Programa detectado, mas não corresponde à versão X/Y suportada.", regions.size)
+            GameProbeResult("Program detected, but it does not match the supported X/Y version.", regions.size)
         }
     }
 }
