@@ -13,7 +13,7 @@ index 5cf8c83..9909343 100644
        pipeline_layout{layout_}, pipeline_cache{pipeline_cache_}, info{info_}, stages{stages_} {}
  
  GraphicsPipeline::~GraphicsPipeline() = default;
-@@ -100,8 +100,10 @@
+@@ -100,9 +100,12 @@
 -bool GraphicsPipeline::TryBuild(bool wait_built) {
 +bool GraphicsPipeline::TryBuild(bool wait_built, bool background) {
          return true;
