@@ -151,9 +151,9 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
             var videoTimeNanos = 0L
             var audioSampleTotal = 0L
             var lastUnderrunCount = audio.underrunCount
-            // Keep audio on the same timebase as the emulated frames. When the
-            // game itself runs below full speed, both tempo and pitch follow it;
-            // this avoids the artifacts introduced by pitch-preserving stretching.
+            // Match audio duration to emulation speed without lowering its pitch.
+            // The previous implementation changed speed AND pitch together, making
+            // voices and music sound unnaturally low whenever emulation slowed down.
             var audioSpeed = 1.0f
             var audioSpeedWindowStartedAt = System.nanoTime()
             var audioSpeedWindowFrames = 0
@@ -242,16 +242,17 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         audioQueue.trySend(output.audio)
                     }
                     audioSpeedWindowFrames += 1
-                    if (audioSpeedWindowFrames >= 15) {
+                    if (audioSpeedWindowFrames >= 30) {
                         val now = System.nanoTime()
                         val elapsed = (now - audioSpeedWindowStartedAt).coerceAtLeast(1L)
                         val measuredFps = audioSpeedWindowFrames * 1_000_000_000.0 / elapsed
                         val targetSpeed = (measuredFps / fps).toFloat().coerceIn(0.25f, 1.0f)
-                        audioSpeed = (audioSpeed * 0.70f + targetSpeed * 0.30f)
+                        // A slower correction avoids audible tempo modulation when FPS fluctuates.
+                        audioSpeed = (audioSpeed * 0.85f + targetSpeed * 0.15f)
                             .coerceIn(0.25f, 1.0f)
                         runCatching {
                             audio.setPlaybackParams(
-                                audio.playbackParams.setSpeed(audioSpeed).setPitch(audioSpeed)
+                                audio.playbackParams.setSpeed(audioSpeed).setPitch(1.0f)
                             )
                         }
                         audioSpeedWindowFrames = 0
