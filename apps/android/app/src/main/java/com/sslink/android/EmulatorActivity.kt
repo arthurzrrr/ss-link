@@ -73,7 +73,7 @@ class EmulatorActivity : ComponentActivity() {
         val uri = intent.getStringExtra(EXTRA_ROM_URI)?.let(Uri::parse)
         setContent {
             MaterialTheme {
-                EmulatorScreen(uri = uri, onExit = { finish() })
+                EmulatorScreen(uri = uri, frameMetrics = frameMetrics, onExit = { finish() })
             }
         }
     }
@@ -117,7 +117,7 @@ class EmulatorActivity : ComponentActivity() {
 
 @Composable
 // Rebuild after the optimized Azahar ARM64 core artifact is available.
-private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
+private fun EmulatorScreen(uri: Uri?, frameMetrics: AndroidFrameMetrics, onExit: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var status by remember { mutableStateOf("Preparing Azahar...") }
     var frame by remember { mutableStateOf<Bitmap?>(null) }
