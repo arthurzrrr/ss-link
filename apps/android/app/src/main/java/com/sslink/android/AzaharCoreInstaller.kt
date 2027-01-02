@@ -10,10 +10,15 @@ import java.io.File
  * storage, then starts the libretro frontend through JNI.
  */
 object AzaharCoreInstaller {
+    @Volatile
+    var programTails: ThreeDsProgramLayout.Tails? = null
+        private set
+
     private const val CORE_ASSET = "azahar/azahar_libretro.so"
     private const val CORE_NAME = "azahar_libretro.so"
 
     fun installAndStart(context: Context, romUri: Uri): String {
+        programTails = null
         val root = File(context.filesDir, "azahar").apply { mkdirs() }
         val coreDir = File(root, "core").apply { mkdirs() }
         val saveDir = File(root, "saves").apply { mkdirs() }
@@ -44,6 +49,8 @@ object AzaharCoreInstaller {
         if (!romFile.exists() || romFile.length() == 0L) {
             return "The selected file is empty or could not be copied."
         }
+
+        programTails = ThreeDsProgramLayout.read(romFile)
 
         return NativeCore.nativeStartGame(
             coreFile.absolutePath,

@@ -145,6 +145,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                 }
             }
             var frameCounter = 0
+            var overworldBootstrapAttempted = false
             var metricsStartedAt = System.nanoTime()
             var coreTimeNanos = 0L
             var videoTimeNanos = 0L
@@ -188,6 +189,19 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         val coreElapsed = System.nanoTime() - coreStartedAt
                         val videoStartedAt = System.nanoTime()
                         val probe = if (frameCounter % 120 == 0) AzaharGameProbe.inspect() else null
+                        val bootstrapStatus = if (
+                            !overworldBootstrapAttempted &&
+                            probe?.status == "Pokémon X/Y detected: save is running."
+                        ) {
+                            overworldBootstrapAttempted = true
+                            val tails = AzaharCoreInstaller.programTails
+                            val runtime = tails?.let { Gen6OverworldBootstrap.prepare(it) }
+                            when {
+                                tails == null -> "Overworld validation: unsupported or unreadable 3DS ROM header."
+                                runtime == null -> "Overworld validation: executable layout did not match; no hooks installed."
+                                else -> "Overworld validation passed for ${tails.gameCode}; character injection is not enabled."
+                            }
+                        } else null
                         val width = NativeCore.nativeGetVideoWidth()
                         val height = NativeCore.nativeGetVideoHeight()
                         var bitmap: Bitmap? = null
@@ -210,7 +224,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         val samples = NativeCore.nativeDrainAudio()
                         val actualWorkNanos = (System.nanoTime() - workStartedAt).coerceAtLeast(1L)
                         runCatching { performanceHintSession?.reportActualWorkDuration(actualWorkNanos) }
-                        QuadFrame(bitmap, samples, clockUpdated, probe, coreElapsed, videoElapsed)
+                        QuadFrame(bitmap, samples, clockUpdated, probe, bootstrapStatus, coreElapsed, videoElapsed)
                     }
                     clockStatus = if (output.clockUpdated) {
                         "3DS clock: active"
@@ -221,6 +235,7 @@ private fun EmulatorScreen(uri: Uri?, onExit: () -> Unit) {
                         memoryRegionCount = probe.regionCount
                         gameStatus = probe.status
                     }
+                    output.bootstrapStatus?.let { gameStatus = it }
 
                     output.bitmap?.let { frame = it; frameRevision += 1 }
                     if (output.audio.isNotEmpty()) {
@@ -489,6 +504,7 @@ private data class QuadFrame(
     val audio: ShortArray,
     val clockUpdated: Boolean,
     val probe: GameProbeResult?,
+    val bootstrapStatus: String?,
     val coreTimeNanos: Long,
     val videoTimeNanos: Long
 )
