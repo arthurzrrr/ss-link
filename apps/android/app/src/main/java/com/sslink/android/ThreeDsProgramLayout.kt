@@ -62,7 +62,7 @@ internal object ThreeDsProgramLayout {
         val end = safeAdd(address, size) ?: return null
         val startAligned = alignUp(end, 4L) ?: return null
         val endAligned = alignUp(end, PAGE) ?: return null
-        if (startAligned > endAligned) return null
+        if (startAligned < 0L || endAligned < 0L || startAligned > endAligned) return null
         return Tail(startAligned, endAligned)
     }
 
