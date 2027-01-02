@@ -25,7 +25,8 @@ object NativeCore {
     external fun nativeCopyVideoFrame(target: IntArray): Boolean
     external fun nativeGetVideoWidth(): Int
     external fun nativeGetVideoHeight(): Int
-    external fun nativeDrainAudio(): ShortArray
+    external fun nativeDrainAudio(target: ShortArray): Int
+    external fun nativeReadGameMemoryU32(address: Long): Long
     external fun nativeSetJoypadMask(mask: Int)
     external fun nativeSetPointer(x: Int, y: Int, pressed: Boolean)
     external fun nativeGetMemorySize(id: Int): Long
