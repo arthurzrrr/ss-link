@@ -469,28 +469,42 @@ Java_com_sslink_android_NativeCore_nativeGetVideoHeight(JNIEnv*, jobject) {
     return static_cast<jint>(video_height);
 }
 
-extern "C" JNIEXPORT jshortArray JNICALL
-Java_com_sslink_android_NativeCore_nativeDrainAudio(JNIEnv* env, jobject) {
-    std::lock_guard<std::mutex> lock(audio_mutex);
-    const jsize size = static_cast<jsize>(audio_size);
-    jshortArray result = env->NewShortArray(size);
-    if (!result) return nullptr;
+extern "C" JNIEXPORT jint JNICALL
+Java_com_sslink_android_NativeCore_nativeDrainAudio(JNIEnv* env, jobject, jshortArray target) {
+    if (!target) return 0;
+    const jsize capacity = env->GetArrayLength(target);
+    if (capacity <= 0) return 0;
 
-    const size_t first_count = std::min(audio_size, audio_capacity - audio_head);
-    if (first_count > 0) {
-        env->SetShortArrayRegion(result, 0, static_cast<jsize>(first_count),
-                                 audio_samples.data() + audio_head);
-    }
-    const size_t second_count = audio_size - first_count;
+    std::lock_guard<std::mutex> lock(audio_mutex);
+    const size_t count = std::min(audio_size, static_cast<size_t>(capacity));
+    if (count == 0) return 0;
+
+    const size_t first_count = std::min(count, audio_capacity - audio_head);
+    env->SetShortArrayRegion(target, 0, static_cast<jsize>(first_count),
+                             audio_samples.data() + audio_head);
+    const size_t second_count = count - first_count;
     if (second_count > 0 && !env->ExceptionCheck()) {
-        env->SetShortArrayRegion(result, static_cast<jsize>(first_count),
+        env->SetShortArrayRegion(target, static_cast<jsize>(first_count),
                                  static_cast<jsize>(second_count), audio_samples.data());
     }
-    if (!env->ExceptionCheck()) {
-        audio_head = 0;
-        audio_size = 0;
-    }
-    return result;
+    if (env->ExceptionCheck()) return 0;
+
+    audio_head = (audio_head + count) % audio_capacity;
+    audio_size -= count;
+    if (audio_size == 0) audio_head = 0;
+    return static_cast<jint>(count);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_sslink_android_NativeCore_nativeReadGameMemoryU32(JNIEnv*, jobject, jlong address) {
+    if (address < 0 || static_cast<uint64_t>(address) > UINT32_MAX - 3)
+        return static_cast<jlong>(-1);
+    std::lock_guard<std::mutex> lock(core_mutex);
+    if (!game_loaded || !core_sslink_read) return static_cast<jlong>(-1);
+    uint32_t value = 0;
+    if (!core_sslink_read(static_cast<uint32_t>(address), &value, sizeof(value)))
+        return static_cast<jlong>(-1);
+    return static_cast<jlong>(value);
 }
 
 extern "C" JNIEXPORT void JNICALL
