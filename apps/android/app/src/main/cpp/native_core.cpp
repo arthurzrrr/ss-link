@@ -67,6 +67,7 @@ std::string system_directory;
 std::string save_directory;
 std::vector<uint32_t> video_pixels;
 std::atomic<uint32_t> video_callback_counter{0};
+std::atomic<uint64_t> video_source_callbacks{0};
 unsigned video_width = 0;
 unsigned video_height = 0;
 constexpr size_t audio_capacity = 96000;
@@ -185,6 +186,7 @@ bool environment_callback(unsigned command, void* data) {
 
 void video_callback(const void* data, unsigned width, unsigned height, size_t pitch) {
     const auto profile_start = ProfileClock::now();
+    video_source_callbacks.fetch_add(1, std::memory_order_relaxed);
     if (!data || width == 0 || height == 0 || pitch < width * sizeof(uint32_t)) return;
     // The 3DS core can emit 60 video callbacks per second. On slower phones,
     // converting and copying every full frame starves the audio writer. Keep
@@ -414,6 +416,7 @@ Java_com_sslink_android_NativeCore_nativeRunFrame(JNIEnv*, jobject) {
         const uint64_t run_ns = run_total_ns.exchange(0, std::memory_order_relaxed);
         const uint64_t run_max = run_max_ns.exchange(0, std::memory_order_relaxed);
         const uint64_t videos = video_count.exchange(0, std::memory_order_relaxed);
+        const uint64_t source_videos = video_source_callbacks.exchange(0, std::memory_order_relaxed);
         const uint64_t video_ns = video_total_ns.exchange(0, std::memory_order_relaxed);
         const uint64_t audios = audio_count.exchange(0, std::memory_order_relaxed);
         const uint64_t audio_ns = audio_total_ns.exchange(0, std::memory_order_relaxed);
@@ -422,8 +425,9 @@ Java_com_sslink_android_NativeCore_nativeRunFrame(JNIEnv*, jobject) {
         const double video_avg_ms = videos ? (static_cast<double>(video_ns) / videos / 1.0e6) : 0.0;
         const double audio_avg_ms = audios ? (static_cast<double>(audio_ns) / audios / 1.0e6) : 0.0;
         __android_log_print(ANDROID_LOG_INFO, "ss-link/Perf",
-            "5s profile: frames=%llu run_avg=%.2fms run_max=%.2fms video_callbacks=%llu video_copy_avg=%.2fms audio_callbacks=%llu audio_cb_avg=%.3fms",
+            "5s profile: frames=%llu run_avg=%.2fms run_max=%.2fms video_source_callbacks=%llu video_published=%llu video_copy_avg=%.2fms audio_callbacks=%llu audio_cb_avg=%.3fms",
             static_cast<unsigned long long>(runs), run_avg_ms, run_max_ms,
+            static_cast<unsigned long long>(source_videos),
             static_cast<unsigned long long>(videos), video_avg_ms,
             static_cast<unsigned long long>(audios), audio_avg_ms);
         profile_window_start = now;
