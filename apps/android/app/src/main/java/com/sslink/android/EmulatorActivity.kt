@@ -73,6 +73,16 @@ class EmulatorActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        NativeCore.nativeSetVideoEnabled(false)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        NativeCore.nativeSetVideoEnabled(true)
+    }
+
     override fun onDestroy() {
         NativeCore.nativeStopGame()
         super.onDestroy()
